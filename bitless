@@ -1,0 +1,40 @@
+#!/bin/sh
+# The run that this is in waits for a request from this process, however long it takes to start (see spawn.py).
+case $FH_SPAWN_QUEUE:$1 in ?*:run|?*:send) (: > "$FH_SPAWN_QUEUE/$$.up") 2>/dev/null ;; esac
+dir=$(dirname "$(realpath "$0")")/src
+# On macOS any other can be on PATH.
+python=$(command -v /usr/bin/python3 || echo python3)
+command=$1
+case $command in
+    acp|ask|models|usage) shift ;;
+esac
+case $command in
+    acp) exec $python -I "$dir/acp.py" "$@" ;;
+    ask) exec $python "$dir/ask.py" "$@" ;;
+    models) exec $python "$dir/models.py" "$@" ;;
+    usage) exec $python "$dir/limits.py" "$@" ;;
+    run|send|resume)
+        # Inside a run, the run itself starts and reaches the others.
+        [ -n "$FH_SPAWN_QUEUE" ] && exec $python -I "$dir/spawn.py" "$@"
+        exec $python "$dir/wrapper.py" "$@" ;;
+esac
+cat <<'END'
+bitless runs Claude Code, Codex and Antigravity with a short prompt and one tool.
+
+  bitless run --vendor claude --session fix-tests --dir ~/code/app "Make the failing tests pass."
+  bitless send --session fix-tests "Leave the snapshots alone."
+  bitless resume --session fix-tests       after a usage limit has reset
+
+  run       start a session with a task
+  send      write to a session, while it works or afterwards
+  resume    go on with a session that a usage limit stopped
+  models    the models a vendor offers now
+  usage     how much of a plan is used
+  ask       one answer to a prompt from stdin, without tools or a session
+  acp       an agent for bb, Zed and other clients of the Agent Client Protocol
+
+<claude|codex|agy> are the vendors. `bitless <command> --help` lists a command's options.
+END
+case $command in ""|-h|--help|help) exit 0 ;; esac
+echo "bitless: no command $command" >&2
+exit 2

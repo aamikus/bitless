@@ -1,0 +1,4 @@
+bitless builds on FreeHand (https://github.com/microsoft/FreeHand). The system
+prompt keeps FreeHand's wording, and the bash tool, its status line, the
+context block and the `mcp` command follow FreeHand's design. FreeHand is
+released under the licence in LICENSE-FreeHand.

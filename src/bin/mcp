@@ -1,0 +1,2 @@
+#!/bin/bash
+exec "$(command -v /usr/bin/python3 || command -v python3)" -I "$(dirname "$0")/../mcp_client.py" "$@"

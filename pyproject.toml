@@ -1,0 +1,12 @@
+[tool.basedpyright]
+# The code carries no type annotations, so only real errors such as a name that does not exist are shown.
+typeCheckingMode = "off"
+pythonVersion = "3.9"
+extraPaths = ["src", "check"]
+exclude = ["**/node_modules", "**/.*"]
+
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

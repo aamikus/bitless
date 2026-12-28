@@ -1,0 +1,91 @@
+issue,cli,model,effort,setup,solved,cost_usd,minutes,stopped_at_60_min,input_tokens,cached_input_tokens,output_tokens
+agentjido/jido#153,Claude Code,claude-fable-5-2,high,stock,no,7.73,16.4,no,8349533,8130728,65215
+agentjido/jido#153,Claude Code,claude-fable-5-2,high,bitless,no,3.89,14.5,no,2431685,2316660,39664
+agentjido/jido#153,Codex,gpt-6.3-astra,high,stock,no,5.43,9.4,no,8550411,8388624,19490
+agentjido/jido#153,Codex,gpt-6.3-astra,high,bitless,no,4.09,12.0,no,4798489,4631558,22517
+agentjido/jido#153,Antigravity,gemini-4-neon-high,high,stock,yes,5.96,20.7,no,21561726,21067331,87995
+agentjido/jido#153,Antigravity,gemini-4-neon-high,high,bitless,yes,3.99,20.8,no,12909091,12563134,71130
+MIT-LAE/IdealGasThermo.jl#11,Claude Code,claude-fable-5-2,high,stock,no,20.42,59.1,no,13478558,13032530,267791
+MIT-LAE/IdealGasThermo.jl#11,Claude Code,claude-fable-5-2,high,bitless,no,15.61,46.3,no,5730840,5326350,201761
+MIT-LAE/IdealGasThermo.jl#11,Codex,gpt-6.3-astra,high,stock,yes,4.53,14.9,no,6283917,6173151,29299
+MIT-LAE/IdealGasThermo.jl#11,Codex,gpt-6.3-astra,high,bitless,yes,2.90,12.5,no,2804474,2716976,27836
+MIT-LAE/IdealGasThermo.jl#11,Antigravity,gemini-4-neon-high,high,stock,no,4.20,21.3,no,8226055,7919113,139136
+MIT-LAE/IdealGasThermo.jl#11,Antigravity,gemini-4-neon-high,high,bitless,no,3.32,22.7,no,5129897,4899472,126047
+jeong-sik/masc#1250,Claude Code,claude-fable-5-2,high,stock,yes,15.24,60.0,yes,22094795,21783905,147712
+jeong-sik/masc#1250,Claude Code,claude-fable-5-2,high,bitless,yes,12.03,37.8,no,7480870,7165354,138678
+jeong-sik/masc#1250,Codex,gpt-6.3-astra,high,stock,yes,9.78,22.4,no,16879111,16678676,37630
+jeong-sik/masc#1250,Codex,gpt-6.3-astra,high,bitless,yes,3.73,12.6,no,3847055,3693250,25564
+jeong-sik/masc#1250,Antigravity,gemini-4-neon-high,high,stock,yes,5.09,22.2,no,16532369,16126523,96922
+jeong-sik/masc#1250,Antigravity,gemini-4-neon-high,high,bitless,yes,3.24,31.6,no,7823082,7538577,83764
+almartin82/njschooldata#278,Claude Code,claude-fable-5-2,high,stock,no,10.81,21.2,no,9759668,9496657,117686
+almartin82/njschooldata#278,Claude Code,claude-fable-5-2,high,bitless,no,7.56,17.1,no,3823482,3619726,89403
+almartin82/njschooldata#278,Codex,gpt-6.3-astra,high,stock,no,2.25,8.3,no,2615036,2537185,15258
+almartin82/njschooldata#278,Codex,gpt-6.3-astra,high,bitless,no,1.64,8.5,no,1033075,966382,17955
+almartin82/njschooldata#278,Antigravity,gemini-4-neon-high,high,stock,yes,3.38,11.0,no,6192920,5712983,72492
+almartin82/njschooldata#278,Antigravity,gemini-4-neon-high,high,bitless,no,2.61,12.6,no,4240039,3956441,77699
+phranck/tuikit#53,Claude Code,claude-fable-5-2,high,stock,yes,21.36,60.0,yes,24076941,23611688,229831
+phranck/tuikit#53,Claude Code,claude-fable-5-2,high,bitless,no,17.87,60.0,yes,10393240,9936155,214332
+phranck/tuikit#53,Codex,gpt-6.3-astra,high,stock,yes,8.28,20.2,no,14036245,13861224,33485
+phranck/tuikit#53,Codex,gpt-6.3-astra,high,bitless,yes,5.89,22.2,no,6557764,6327199,37756
+phranck/tuikit#53,Antigravity,gemini-4-neon-high,high,stock,yes,8.81,41.9,no,27589156,26707856,143979
+phranck/tuikit#53,Antigravity,gemini-4-neon-high,high,bitless,yes,7.26,51.6,no,17290513,16346402,131734
+sudo-tee/opencode.nvim#367,Claude Code,claude-fable-5-2,high,stock,yes,11.60,37.7,no,11604880,11327672,122394
+sudo-tee/opencode.nvim#367,Claude Code,claude-fable-5-2,high,bitless,no,8.19,17.5,no,4037917,3808565,93886
+sudo-tee/opencode.nvim#367,Codex,gpt-6.3-astra,high,stock,no,4.35,10.2,no,6178638,6037566,20080
+sudo-tee/opencode.nvim#367,Codex,gpt-6.3-astra,high,bitless,yes,3.31,12.8,no,3828756,3717804,23453
+sudo-tee/opencode.nvim#367,Antigravity,gemini-4-neon-high,high,stock,yes,4.98,16.1,no,10741284,10110138,104766
+sudo-tee/opencode.nvim#367,Antigravity,gemini-4-neon-high,high,bitless,yes,4.15,18.9,no,9420927,8964380,95541
+jeong-sik/masc#4997,Claude Code,claude-fable-5-2,high,stock,yes,9.90,60.0,yes,13623930,13393906,88534
+jeong-sik/masc#4997,Claude Code,claude-fable-5-2,high,bitless,yes,7.79,31.6,no,5344992,5119418,78968
+jeong-sik/masc#4997,Codex,gpt-6.3-astra,high,stock,yes,7.22,15.3,no,11831240,11643047,26546
+jeong-sik/masc#4997,Codex,gpt-6.3-astra,high,bitless,yes,3.17,12.3,no,3173264,3029816,20225
+jeong-sik/masc#4997,Antigravity,gemini-4-neon-high,high,stock,yes,4.83,60.0,yes,10619608,10039582,105795
+jeong-sik/masc#4997,Antigravity,gemini-4-neon-high,high,bitless,yes,3.79,19.4,no,9169326,8692355,70419
+kuhumcst/DanNet#199,Claude Code,claude-fable-5-2,high,stock,no,9.26,21.5,no,6853524,6619509,104891
+kuhumcst/DanNet#199,Claude Code,claude-fable-5-2,high,bitless,no,5.88,21.2,no,3649800,3502732,70746
+kuhumcst/DanNet#199,Codex,gpt-6.3-astra,high,stock,yes,2.74,9.9,no,3778190,3692773,14581
+kuhumcst/DanNet#199,Codex,gpt-6.3-astra,high,bitless,no,1.51,9.9,no,976191,911520,15753
+kuhumcst/DanNet#199,Antigravity,gemini-4-neon-high,high,stock,no,2.86,14.1,no,6401559,6143014,77554
+kuhumcst/DanNet#199,Antigravity,gemini-4-neon-high,high,bitless,no,2.30,12.8,no,4180032,3980692,73500
+TulipaEnergy/TulipaEnergyModel.jl#1653,Claude Code,claude-fable-5-2,high,stock,yes,8.26,60.0,yes,10308528,10117049,79450
+TulipaEnergy/TulipaEnergyModel.jl#1653,Claude Code,claude-fable-5-2,high,bitless,yes,6.95,37.9,no,4510448,4294014,65728
+TulipaEnergy/TulipaEnergyModel.jl#1653,Codex,gpt-6.3-astra,high,stock,yes,3.30,10.1,no,4516831,4408992,16945
+TulipaEnergy/TulipaEnergyModel.jl#1653,Codex,gpt-6.3-astra,high,bitless,yes,2.82,10.2,no,2705986,2577012,19017
+TulipaEnergy/TulipaEnergyModel.jl#1653,Antigravity,gemini-4-neon-high,high,stock,yes,4.54,34.0,no,16200264,15835157,71300
+TulipaEnergy/TulipaEnergyModel.jl#1653,Antigravity,gemini-4-neon-high,high,bitless,yes,3.15,43.8,no,8833733,8510347,60304
+coder/claudecode.nvim#290,Claude Code,claude-fable-5-2,high,stock,yes,6.74,11.2,no,5084906,4893710,67596
+coder/claudecode.nvim#290,Claude Code,claude-fable-5-2,high,bitless,yes,4.25,8.3,no,2124078,2008771,50183
+coder/claudecode.nvim#290,Codex,gpt-6.3-astra,high,stock,no,2.29,6.4,no,2638591,2548559,13689
+coder/claudecode.nvim#290,Codex,gpt-6.3-astra,high,bitless,yes,1.51,5.8,no,1134202,1063696,12935
+coder/claudecode.nvim#290,Antigravity,gemini-4-neon-high,high,stock,yes,2.92,11.4,no,6318706,6053148,81275
+coder/claudecode.nvim#290,Antigravity,gemini-4-neon-high,high,bitless,yes,2.65,10.9,no,6417376,6186637,68588
+tv-labs/lua#285,Claude Code,claude-fable-5-2,high,stock,yes,6.54,11.7,no,6467639,6295799,63205
+tv-labs/lua#285,Claude Code,claude-fable-5-2,high,bitless,yes,3.85,6.8,no,2123250,1994263,34713
+tv-labs/lua#285,Codex,gpt-6.3-astra,high,stock,yes,3.59,8.4,no,4323497,4178720,18885
+tv-labs/lua#285,Codex,gpt-6.3-astra,high,bitless,yes,2.27,8.6,no,2358652,2262687,14931
+tv-labs/lua#285,Antigravity,gemini-4-neon-high,high,stock,no,2.37,8.8,no,6564862,6339903,49406
+tv-labs/lua#285,Antigravity,gemini-4-neon-high,high,bitless,yes,2.42,13.2,no,6195220,5973237,57386
+frank-fs/frank#179,Claude Code,claude-fable-5-2,high,stock,no,5.92,14.4,no,4450704,4295876,64641
+frank-fs/frank#179,Claude Code,claude-fable-5-2,high,bitless,no,4.02,10.4,no,2036328,1924790,46214
+frank-fs/frank#179,Codex,gpt-6.3-astra,high,stock,yes,2.61,7.0,no,3405631,3310623,13129
+frank-fs/frank#179,Codex,gpt-6.3-astra,high,bitless,no,1.78,9.3,no,1809397,1736842,12658
+frank-fs/frank#179,Antigravity,gemini-4-neon-high,high,stock,no,4.21,19.7,no,10480163,10113198,106108
+frank-fs/frank#179,Antigravity,gemini-4-neon-high,high,bitless,no,3.58,17.5,no,6082483,5629191,91757
+ScottArbeit/Grace#173,Claude Code,claude-fable-5-2,high,stock,yes,4.09,8.7,no,3324913,3201184,36839
+ScottArbeit/Grace#173,Claude Code,claude-fable-5-2,high,bitless,yes,2.42,9.0,no,1468682,1389794,22107
+ScottArbeit/Grace#173,Codex,gpt-6.3-astra,high,stock,yes,3.70,14.4,no,5465771,5332479,12430
+ScottArbeit/Grace#173,Codex,gpt-6.3-astra,high,bitless,yes,1.14,7.9,no,1100728,1045363,6926
+ScottArbeit/Grace#173,Antigravity,gemini-4-neon-high,high,stock,no,2.32,17.7,no,7092952,6843128,36384
+ScottArbeit/Grace#173,Antigravity,gemini-4-neon-high,high,bitless,no,2.29,48.8,no,6833579,6599494,39686
+brandonchinn178/kdl-hs#20,Claude Code,claude-fable-5-2,high,stock,yes,7.95,19.6,no,6876974,6693050,91716
+brandonchinn178/kdl-hs#20,Claude Code,claude-fable-5-2,high,bitless,yes,5.96,15.7,no,3320300,3169399,72726
+brandonchinn178/kdl-hs#20,Codex,gpt-6.3-astra,high,stock,yes,2.95,8.9,no,3778618,3679652,17265
+brandonchinn178/kdl-hs#20,Codex,gpt-6.3-astra,high,bitless,yes,2.34,9.3,no,2414004,2332948,18942
+brandonchinn178/kdl-hs#20,Antigravity,gemini-4-neon-high,high,stock,no,4.01,14.4,no,6543044,6032252,105028
+brandonchinn178/kdl-hs#20,Antigravity,gemini-4-neon-high,high,bitless,no,3.05,16.9,no,6075731,5827840,95199
+agentjido/req_llm#887,Claude Code,claude-fable-5-2,high,stock,no,10.45,21.2,no,11499638,11267960,112320
+agentjido/req_llm#887,Claude Code,claude-fable-5-2,high,bitless,no,10.44,29.8,no,5066657,4773598,119953
+agentjido/req_llm#887,Codex,gpt-6.3-astra,high,stock,no,7.42,16.6,no,12473483,12302323,28183
+agentjido/req_llm#887,Codex,gpt-6.3-astra,high,bitless,no,4.77,15.9,no,5197177,5003191,30482
+agentjido/req_llm#887,Antigravity,gemini-4-neon-high,high,stock,yes,6.01,23.7,no,18818060,18348570,123452
+agentjido/req_llm#887,Antigravity,gemini-4-neon-high,high,bitless,no,5.04,27.5,no,15308361,14939686,113004

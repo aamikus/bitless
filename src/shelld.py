@@ -39,6 +39,8 @@ END = 4 * max(MAX_CHARS, MAX_BYTES)
 MAX_OUT = int(os.environ.get("FH_MAX_OUT") or 1 << 30)
 # A command about to end is not detached.
 DETACH_AFTER_S = 0.5
+# A vendor whose CLI gives up on a tool call after a time gives a shorter one, at which a running command's call returns.
+MAX_CALL_S = float(os.environ.pop("FH_MAX_CALL_S", None) or "inf")
 EXITED = "the shell exited (exit or exec in the command)"
 
 
@@ -237,10 +239,11 @@ class Shell:
                                  "{ . %s ; } >| %s 2>&1 < /dev/null; "
                                  "for fh_status in \"$?\"; do builtin echo \"$fh_status\" || /bin/echo \"$fh_status\"; done >| %s"
                                  % (q(saved), q(base + ".sh"), q(out), q(rc)))
-            status = self.bash.wait(mark, held, start + timeout, lambda: self.cancel.is_set() or (
-                self.detach.is_set() and time.time() - start > DETACH_AFTER_S))
+            status = self.bash.wait(mark, held, start + timeout, lambda: self.cancel.is_set() or time.time() - start > (
+                DETACH_AFTER_S if self.detach.is_set() else MAX_CALL_S))
             status = status and status.replace(EXITED, EXITED + "; a new one starts with the next call")
-            if status is None and self.detach.is_set() and not self.cancel.is_set() and time.time() < start + timeout:
+            asked = self.detach.is_set() or time.time() - start > MAX_CALL_S
+            if status is None and asked and not self.cancel.is_set() and time.time() < start + timeout:
                 job = {"seq": self.seq, "path": out, "held": held, "status": None, "bash": self.bash, "cancel": threading.Event()}
                 self.jobs.append(job)
                 self.left = [b for b in self.left if b.alive()] + [self.bash]

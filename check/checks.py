@@ -100,12 +100,12 @@ def offline():
         # Some checks have a home of their own; the runs they start are looked for here.
         os.environ["FH_STATE"] = state.STATE
         for part in (block, person_and_project, cli, client_prompts, refusals, acp_edges, acp_ends, shell_tool,
-                     vendor_errors, label_refusals, leftovers, subrun, subrun_client, sessions, session_facts, claude_launch, codex_launch, agy_launch,
+                     vendor_errors, label_refusals, leftovers, subrun, subrun_client, sessions, session_facts, claude_launch, codex_launch, agy_launch, agy_talk,
                      commands, slow_claude, signin, mcp_signins, signin_refusals, keychain,
                      linux_machine, overloaded, linux_pictures, picture_refusals, context_command, mcp_tools,
                      mcp_configs, unlucky, acp_races, signin_file, tidied, fitted, pictures, no_tool, usage_limits,
-                     costs, retries, plans, editing, stopped_early, driver, live.shell, live.typed, live.killed, live.stalled,
-                     live.overload, live.memory, live.resumed, live.careless, live.talk, live.first, live.client, live.forked, live.shared, live.kept,
+                     costs, retries, plans, editing, stopped_early, driver, live.shell, live.patience, live.typed, live.killed, live.stalled,
+                     live.overload, live.memory, live.resumed, live.careless, live.seen, live.talk, live.first, live.client, live.forked, live.shared, live.kept,
                      live.followed, live.guarded, live.capped, live.gate, live.nested):
             found += tried(part)
     return found
@@ -172,21 +172,12 @@ def png(w, h, pixels, note=b""):
             (b"IDAT", zlib.compress(rows)), (b"IEND", b"")))
 
 
-def height(path):
-    if view.SIPS or view.mime_of(open(path, "rb").read(16)):
-        return view.size_of(path)[1]
-    # A heic names the size of the whole picture and of its tiles, if it has any.
-    return max(int.from_bytes(m, "big") for m in re.findall(rb"ispe.{8}(.{4})", open(path, "rb").read(), re.S))
-
-
 def fitted(tmp):
-    """`view` keeps a picture under the vendor's cap: whole where it fits, else in parts that miss none of it; and a
-    picture that is only too long for the API is scaled down."""
+    """`view` scales a picture down that is too large for the API, and leaves the others and their folder as they are."""
     if not (view.SIPS or any(map(shutil.which, ("magick", "convert", "vips", "ffmpeg")))):
         return
-    queue, picture = os.path.join(tmp, "fitted.d", "queue"), os.path.join(tmp, "noise.png")
+    queue = os.path.join(tmp, "fitted.d", "queue")
     os.makedirs(os.path.dirname(queue))
-    w, h = 300, 200
 
     def look(path):
         """What `view` printed, and the kind and the file of each picture it sent."""
@@ -200,18 +191,6 @@ def fitted(tmp):
             os.remove(queue)
         return p.stdout + p.stderr, sent
 
-    # A comment over the cap by itself.
-    open(picture, "wb").write(png(w, h, random.Random(1).randbytes(w * h * 3), b"x" * 40000))
-    for model, kinds in ((None, {"heic"} if view.SIPS else {"heic", "jpeg"}), ("claude-opus-5-5-low", {"jpeg"})):
-        open(queue + "-fit", "w").write(agy.view_fit(model))
-        said, sent = look(picture)
-        sizes, tall = [os.path.getsize(f) for _, f in sent], sum(height(f) for _, f in sent)
-        expect(len(sent) > 1 and len({m for m, _ in sent}) == 1 and sent[0][0][len("image/"):] in kinds
-               and max(sizes) <= agy.PICTURE_BYTES and tall == h, "view: a picture is not fitted to agy's cap", said, sent,
-               sizes, tall)
-        expect(os.listdir(os.path.dirname(queue)) == ["queue-fit"], "view: it leaves files of its own behind",
-               os.listdir(os.path.dirname(queue)))
-    os.remove(queue + "-fit")
     # A name that a program can take for a pattern or an option.
     long = os.path.join(tmp, "-a %d [0]:b.png")
     open(long, "wb").write(png(2000, 100, b"\x10\x80\xf0" * 200000))
@@ -1203,11 +1182,6 @@ def vendor_errors(tmp):
         expect((at and (at + timedelta(days=2)).year) == want, "agy: the reset of %s in its usage" % model, at)
     with unittest.mock.patch.object(agy.subprocess, "run", side_effect=OSError):
         expect(agy.plan_reset() is None, "agy: a usage that cannot be read gives a reset")
-    err = os.path.join(tmp, "err")
-    for text, want in (("x\n" + agy.ERROR_LINE + "{half\n" + agy.ERROR_LINE + '{"a": 1}\n', {"a": 1}), (agy.ERROR_LINE + "[1]\n", None), ("x", None)):
-        open(err, "w").write(text)
-        expect(agy.failure(err) == want, "agy: the error in %r is read as" % text, agy.failure(err))
-    expect(agy.failure(tmp + "/none") is None, "agy: an error without a file")
     blocks = [{"type": "text", "text": "a"}]
     whole, half = ([{"type": "text", "text": t}] for t in (json.dumps({"content": blocks}, separators=(",", ":")), '{"content":[{'))
     expect((codex.unpacked(whole), codex.unpacked(half), codex.unpacked(None)) == (blocks, half, None), "codex: a large result is read as",
@@ -1753,15 +1727,6 @@ def session_facts(tmp):
     rows = export("claude", os.path.join(tmp, "queued"), STEPS[:3] + [("raw", sent)] + STEPS[3:])
     expect(shape(rows) == ROWS[:3] + [("user", "stop that")] + ROWS[3:],
            "claude rows: a message sent while a command ran is lost", rows)
-    for n, (body, reply) in enumerate((
-            ({"status": "ERROR", "error": "broke", "response": "half"}, "broke"),
-            ({"status": "ERROR", "response": "half"}, "half"), ({"status": "CANCELLED"}, "agy ended with status CANCELLED"))):
-        got = agy.result(put("out-7%d.jsonl" % n, [{"event": "init", "conversation_id": SID}, {"event": "result", "result": body}]))
-        expect((got["reply"], got["ended"], got["session"], bool(got["error"]), got["limit"]) == (reply, True, SID, True, False),
-               "agy result: a failure is told as", body, got)
-    got = agy.result(put("out-80.jsonl", [{"event": "init", "conversation_id": SID}]))
-    expect(not got["ended"] and not got["error"] and got["session"] == SID,
-           "agy result: a run stopped before its result is not told as one", got)
     home = os.path.join(tmp, "servers-home")
     os.makedirs(home)
     with unittest.mock.patch.dict(os.environ, HOME=home):
@@ -1876,25 +1841,178 @@ def agy_launch(tmp):
     name = agy.agent_name(run)
     agent = open(os.path.join(tmp, ".agents", "agents", name + ".md")).read()
     expect(agent.endswith("---\nPROMPT") and "excludeDefaultComponents: true\ninheritCustomizations: false\n" in agent
-           and "bash_server.py" in agent and name != agy.agent_name(types.SimpleNamespace(run_dir=tmp + "2")),
+           and name != agy.agent_name(types.SimpleNamespace(run_dir=tmp + "2")),
            "agy launch: its agent is not the run's prompt and shell alone", name, agent)
     with unittest.mock.patch.dict(os.environ, SECRET="s"):
-        argv, env = agy.command(run, "-a\0b", False)
-    expect(argv[argv.index("--agent") + 1] == name and argv[-1] == "--print=-ab" and "--effort" in argv
-           and "--conversation" not in argv and env["A"] == "b" and "SECRET" not in env, "agy launch: a new run", argv, env)
-    run.model = "gemini-4-neon-high"
-    argv = agy.command(run, "x", True)[0]
-    expect("--effort" not in argv and argv[argv.index("--model") + 1] == run.model
-           and argv[argv.index("--conversation") + 1] == SID, "agy launch: a resume on a model that names its effort", argv)
-    expect([agy.view_fit(m).split()[0] for m in (None, "gemini-4-neon-high", "claude-opus-5")] == ["heic", "heic", "jpeg"],
-           "agy: the picture format is not one the model reads")
-    step = {"conversation_id": "c", "step_index": 4, "step_type": "tool", "tool_name": agy.TOOL}
-    for more, want in ((dict(state="ACTIVE", tool_info={"parameters": {"command": "ls"}}), [("call", "c-4", {"command": "ls"})]),
-                       (dict(state="DONE", tool_info={"output": "Created At: 1\nCompleted At: 2\nout"}), [("result", "c-4", "out")]),
-                       (dict(tool_name="other"), []), (dict(step_type="agent_response", text_delta="hi"), [("text", "c-4", "hi")]),
-                       (dict(step_type="agent_response", text_delta=""), [])):
-        got = agy.read({"step_update": dict(step, **more)})
-        expect(got == want, "agy stream: a step with %s is read as" % more, got)
+        argv, env = agy.command(run, "x", False)
+    expect(argv[:2] == ["agy", "acp"] and argv[argv.index("--agent") + 1] == name and argv[argv.index("--add-dir") + 1] == tmp
+           and "SECRET" not in env, "agy launch: it is started with", argv, env)
+    for resume, fork, model, effort, asked in (
+            (False, None, None, None, [("session/new", None)]), (True, None, None, None, [("session/resume", SID)]),
+            (False, "copy", None, None, [("session/resume", "copy")]),
+            (False, None, None, "low", [("session/new", None), ("session/set_model", "gemini-4-neon-low")]),
+            (True, None, "m-low", "high", [("session/resume", SID), ("session/set_model", "m-low")])):
+        talk = AgyTalk(tmp, resume=resume, fork=fork, model=model, effort=effort, server_env={"A": "b"})
+        got = [(m["method"], m["params"].get("modelId", m["params"].get("sessionId"))) for m in talk.sent[1:-1]]
+        expect(got == asked and talk.sent[-1]["method"] == "session/prompt", "agy launch: with %s it asks for" % (
+            (resume, fork, model, effort),), got, talk.sent[-1])
+        server, = talk.sent[1]["params"]["mcpServers"]
+        expect(talk.sent[1]["params"]["cwd"] == tmp and {"name": "A", "value": "b"} in server["env"]
+               and server["args"][-1].endswith("bash_server.py"), "agy launch: its shell or its folder is not the run's", talk.sent[1])
+
+
+class AgyTalk:
+    """agy.Live and what it sends to a CLI that answers as the check says; the transcript is a list of messages."""
+
+    def __init__(self, tmp, resume=False, fork=None, text="go", **more):
+        self.sent, self.saved = [], []
+        run = types.SimpleNamespace(**dict(dict(run_dir=tmp, sid=SID if resume else None, fork=fork, model=None, effort=None,
+                                                server_env={}), **more))
+        self.live = agy.Live(run, self.sent.append, resume)
+        self.live.begin(text, "first")
+        while self.sent[-1]["method"] != "session/prompt":
+            self.answer(sessionId=fork or SID, models={"currentModelId": "gemini-4-neon-high"})
+
+    def hear(self, e):
+        with unittest.mock.patch.object(agy, "prompts", return_value=[None] * len(self.saved)):
+            return self.live.read(e)
+
+    def answer(self, message=None, **result):
+        """The answer to a request that was sent, the last one unless named."""
+        return self.hear(dict({"id": (message or self.sent[-1])["id"]}, **{"result": result} if "error" not in result else result))
+
+    def update(self, kind, **more):
+        return self.hear({"method": "session/update", "params": {"update": dict(more, sessionUpdate=kind)}})
+
+    def news(self):
+        """What was sent since the last look: the method, and a prompt's text or an answer's choice."""
+        self.prompts, got = [m for m in self.sent if m.get("method") == "session/prompt"], []
+        for m in self.sent:
+            prompt = "".join(b.get("text", "[image]") for b in m["params"]["prompt"]) if m in self.prompts else None
+            got.append(prompt or m.get("method") or m.get("result") or m.get("error"))
+        del self.sent[:]
+        return got
+
+
+def agy_talk(tmp):
+    """The driver's side of `agy acp`: what it makes of agy's output, and when a message goes to a working model."""
+    call = {"toolCallId": "c", "name": agy.TOOL, "rawInput": {"command": "ls"}}
+    talk = AgyTalk(tmp, text="/usage\0")
+    expect(talk.news()[-1] == " /usage", "agy talk: a message with a null, or one that agy takes for a command of its own")
+    first, = talk.prompts
+    expect(talk.hear({}) == [], "agy talk: a message counts as read before agy saved it")
+    talk.saved.append(1)
+    expect(talk.hear({}) == [("read", "first")] and talk.hear({}) == [], "agy talk: a saved message is not read, once")
+    for kind, more, want in (
+            ("agent_message_chunk", dict(messageId="step-1", content={"type": "text", "text": "hi"}), [("text", SID + "-step-1", "hi")]),
+            ("agent_thought_chunk", dict(messageId="step-2", content={"type": "text", "text": "hm"}), [("thought", SID + "-step-2", "hm")]),
+            ("agent_message_chunk", dict(messageId="step-3", content={"type": "text", "text": "\n\u26a0 broke\n"}), []),
+            ("agent_message_chunk", dict(messageId="step-3", content={"type": "text", "text": "\n\u26a0 x\n"}),
+             [("text", SID + "-step-3", "\n\u26a0 x\n")]),
+            ("agent_message_chunk", dict(messageId="step-3", content={"type": "image"}), []), ("plan", {}, []),
+            ("tool_call", dict(call, name="other"), []), ("tool_call_update", dict(call, status="completed"), []),
+            ("tool_call", call, [("call", "c", {"command": "ls"})]), ("tool_call_update", dict(call, status="pending"), []),
+            ("tool_call_update", dict(call, status="completed", rawOutput="out"), [("result", "c", "out")]),
+            ("tool_call", call, [("call", "c", {"command": "ls"})]), ("tool_call_update", dict(call, status="failed"), [("result", "c", "")]),
+            ("usage_update", dict(used=1, size=7), [])):
+        got = talk.update(kind, **more)
+        expect(got == want, "agy talk: %s %s is read as" % (kind, more), got)
+    expect(talk.live.window == 7 and not talk.news(), "agy talk: the model's window is unknown, or something was sent", talk.live.window)
+    kinds = [{"optionId": "y", "kind": "allow_once"}, {"optionId": "n", "kind": "reject_once"}]
+    for tool, options, want in ((agy.TOOL, kinds, {"outcome": "selected", "optionId": "y"}), ("other", kinds, {"outcome": "selected", "optionId": "n"}),
+                                ("other", kinds[:1], {"outcome": "cancelled"})):
+        talk.hear({"id": "p", "method": "session/request_permission", "params": {"toolCall": {"name": tool}, "options": options}})
+        expect(talk.news() == [{"outcome": want}], "agy talk: permission for %s" % tool)
+    talk.hear({"id": "p", "method": "fs/read_text_file"})
+    expect(talk.news()[0]["code"] == -32601, "agy talk: a request it does not know gets no refusal")
+
+    # While a command runs agy takes one message at a time, and answers the prompt before it.
+    talk.update("tool_call", **call)
+    talk.live.say("one", "m1")
+    talk.live.say("two", "m2")
+    expect(talk.news() == ["one"], "agy talk: a message during a command is not sent, or two at once")
+    one, = talk.prompts
+    expect(talk.answer(first, stopReason="end_turn") == [] and talk.live.partial({"id": first["id"], "result": {}}) and talk.news() == ["two"], "agy talk: the second message is not sent "
+           "once agy has the first, or the turn ends there")
+    two, = talk.prompts
+    expect(talk.answer(two, error={"message": "no"}) == [("unread", "m2")], "agy talk: a refused message counts as given")
+    talk.saved.append(1)
+    expect(talk.update("tool_call_update", status="completed", rawOutput="out", toolCallId="c") == [("read", "m1"), ("result", "c", "out")],
+           "agy talk: a message is not read with the command's result")
+    # While the model thinks, the step is dropped for one.
+    talk.live.say("three", "m3")
+    talk.live.say("four", "m4")
+    expect(talk.news() == ["session/cancel"], "agy talk: a message to a thinking model does not drop the step, once")
+    expect(talk.answer(one, stopReason="cancelled") == [("cut",)] and talk.news() == ["three"], "agy talk: the message does not "
+           "follow the dropped step")
+    three, = talk.prompts
+    talk.hear({})
+    expect(talk.news() == ["session/cancel"], "agy talk: the next message waits for the reply")
+    expect(talk.answer(three, stopReason="end_turn") == [("cut",)] and talk.news() == ["four"], "agy talk: a message that met the "
+           "turn's end is lost")
+    four, = talk.prompts
+    talk.saved += [1, 1]
+    expect(talk.answer(four, stopReason="end_turn") == [("read", "m3"), ("read", "m4"), ("end", False)]
+           and not talk.live.partial({"id": four["id"], "result": {}}), "agy talk: the end")
+    # A stop, and a failure.
+    talk.live.begin("again", "m5")
+    talk.live.interrupt()
+    expect(talk.news() == ["again", "session/cancel"] and talk.answer(talk.prompts[0], stopReason="cancelled") == [("end", True)],
+           "agy talk: a stop")
+    talk.live.begin("again", "m6")
+    talk.news()
+    expect(talk.answer(talk.prompts[0], error={"message": "no"}) == [("end", False)], "agy talk: a refused prompt does not end the turn")
+    early = AgyTalk.__new__(AgyTalk)
+    early.sent, early.saved = [], []
+    early.live = agy.Live(types.SimpleNamespace(run_dir=tmp, sid=None, fork=None, model=None, effort=None, server_env={}), early.sent.append, False)
+    early.live.begin("x", "m")
+    early.live.interrupt()
+    early.answer()
+    early.answer(sessionId=SID)
+    expect([m["method"] for m in early.sent] == ["initialize", "session/new"], "agy talk: a task stopped before its conversation "
+           "was open is started", early.sent)
+    early.live = agy.Live(early.live.run, early.sent.append, False)
+    expect(early.answer(error={"message": "signed out"}) == [("end", False)], "agy talk: a failed start does not end the turn")
+
+    # A result's pictures go ahead of it, and it waits until agy has them.
+    talk = AgyTalk(tmp)
+    talk.news()
+    first, = talk.prompts
+    talk.update("tool_call", **call)
+    path, told = os.path.join(tmp, "pictures.json"), []
+    with unittest.mock.patch.dict(os.environ, FH_PICTURES=path):
+        waits = threading.Thread(target=lambda: told.append(agy.hand_over([{"type": "image", "data": "x"}])))
+        waits.start()
+        until = time.time() + 5
+        while not os.path.exists(path) and time.time() < until:
+            time.sleep(0.01)
+        talk.hear({})
+        talk.hear({})
+        expect(talk.news() == [agy.PICTURES + "[image]"] and waits.is_alive(), "agy pictures: they are not sent, once, or the result "
+               "does not wait for them", told)
+        talk.saved.append(1)
+        talk.answer(first, stopReason="end_turn")
+        waits.join(5)
+        expect(told == [""] and not os.path.exists(path), "agy pictures: the result waits on, or says", told)
+        talk.saved.append(1)
+        expect(talk.hear({}) == [("read", "first")] or not talk.live.unsaved, "agy pictures: they count as a message", talk.live.unsaved)
+        with unittest.mock.patch.object(agy, "PICTURES_S", 0):
+            told = agy.hand_over([])
+        expect("did not reach you" in told and not os.path.exists(path), "agy pictures: those that nobody takes hold the result", told)
+    open(path, "w").close()
+    AgyTalk(tmp)
+    expect(not os.path.exists(path), "agy pictures: a turn finds those of the one before")
+    steps = session("agy", [("user", "look"), ("call", "view a.png b.png", "c1"), ("result", "attached /a.png (5x3)\nattached /b.png (5x3)", "c1"),
+                            ("raw", {"type": "USER_INPUT", "step_index": 3, "media": [{}, {}],
+                                     "content": "<USER_REQUEST>\n%s\n</USER_REQUEST>" % agy.PICTURES}), ("say", "seen")])
+    path = os.path.join(tmp, "pictures.jsonl")
+    open(path, "w").write(jsonl(steps))
+    rows = agy.rows(path)
+    expect([r["role"] for r in rows] == ["user", "assistant", "tool_result", "assistant"]
+           and rows[2]["content"].endswith("(5x3)\n[image: /a.png]\n[image: /b.png]") and agy.user_turns(path) == 1,
+           "agy pictures: `ctx` does not show them with their command's result", rows)
+    open(path, "w").write(jsonl(steps[3:]))
+    expect([r["role"] for r in agy.rows(path)] == ["user", "assistant"], "agy pictures: those whose result was summed up", agy.rows(path))
 
 
 # What each vendor's CLI answers without a run; its arguments, folder and input go to a file.
@@ -2101,18 +2219,14 @@ def linux_pictures(tmp):
         except view.NoTool as e:
             told = str(e)
         expect("(ffmpeg: cannot)" in str(told) and not os.path.exists(made), "linux pictures: when all fail, the model is told", told)
-        expect(view.writable(given, "heic", os.path.join(tmp, "try")) == "jpeg" and view.writable(given, "webp", "") == "webp",
-               "linux pictures: a format nothing writes is not replaced, or one that is written is")
         tools(vipsthumbnail="cat", vips="cat", ffmpeg="cat")
-        for args, start in ((dict(edge=100), "vipsthumbnail stdin -s 100x100> -o .png[strip]"),
-                            (dict(quality=25, crop=(2, 5, 1, 3)), "vips crop stdin .png[strip,Q=25] 0 1 5 2")):
-            open(os.path.join(tmp, "ran"), "w").close()
-            view.change(given, made, **args)
-            got = open(os.path.join(tmp, "ran")).read()
-            expect(got.startswith(start), "linux pictures: vips is run with", got)
-    crop = " ".join(view.command("ffmpeg", "png", "jpeg", 100, 25, (2, 5, 1, 3)))
-    expect("crop=5:2:0:1,scale='min(100,iw)'" in crop and "-q:v 16 " in crop, "linux pictures: ffmpeg is run with", crop)
-    expect(view.command("ffmpeg", "png", "gif", None, None, None)[-3:] == ["-f", "gif", "pipe:1"], "linux pictures: a gif is written as")
+        open(os.path.join(tmp, "ran"), "w").close()
+        view.change(given, made, edge=100)
+        got = open(os.path.join(tmp, "ran")).read()
+        expect(got.startswith("vipsthumbnail stdin -s 100x100> -o .png[strip]"), "linux pictures: vips is run with", got)
+    small = " ".join(view.command("ffmpeg", "png", "jpeg", 100))
+    expect("scale='min(100,iw)'" in small and "-q:v 5 " in small, "linux pictures: ffmpeg is run with", small)
+    expect(view.command("ffmpeg", "png", "gif", None)[-3:] == ["-f", "gif", "pipe:1"], "linux pictures: a gif is written as")
     expect(view.size_in(b"\xff\xd8x") is None and view.size_in(b"\xff\xd8\xff\xff\xc0\0\x0b\x08\0\3\0\5") == (5, 3),
            "view: a jpeg without a size, or with filling before it, is misread")
 
@@ -2223,30 +2337,43 @@ def usage_limits(tmp):
     structured = codex.result(out, old_sess)
     expect(structured["error"] and structured["limit"],
            "codex limit: structured codexErrorInfo did not classify as usage limit", structured)
-    def result(n, body, short="", status=""):
-        open(os.path.join(tmp, "out-%d.jsonl" % n), "w").write(jsonl([{"event": "init", "conversation_id": SID},
-                                                                       {"event": "result", "result": body}]))
-        open(os.path.join(tmp, "err-%d.txt" % n), "w").write(
-            "AGY_ERROR: %s\n" % json.dumps({"short_error": short, "status": status}) if short else "")
-        return agy.result(os.path.join(tmp, "out-%d.jsonl" % n))
+    def result(n, *lines):
+        path = os.path.join(tmp, "out-%d.jsonl" % n)
+        open(path, "w").write(jsonl([dict({"method": "session/update", "params": {"sessionId": SID, "update": x}}) if "sessionUpdate" in x
+                                     else x for x in lines]))
+        return agy.result(path)
 
-    failed = {"status": "ERROR", "response": "", "error": "failed"}
+    def chunk(text, step="s1"):
+        return {"sessionUpdate": "agent_message_chunk", "messageId": step, "content": {"type": "text", "text": text}}
+    quota, ended = "You have exhausted your quota on this model.", {"id": 4, "result": {"stopReason": "end_turn"}}
+    stopped, called = {"id": 5, "result": {"stopReason": "cancelled"}}, {"sessionUpdate": "tool_call"}
     real, agy.subprocess.run = agy.subprocess.run, lambda *a, **kw: types.SimpleNamespace(
         stdout="Gemini Models\tWeekly\t0%\t2030-01-02T03:04:05Z\nClaude and GPT models\tWeekly\t0%\t2031-05-06T00:00:00Z\n")
     try:
-        limit = result(0, failed, "You have exhausted your quota on this model.", "RESOURCE_EXHAUSTED")
+        limit = result(0, chunk("I will."), called, chunk("\n\u26a0 %s\n" % quota, "s3"), ended)
+        refused = result(1, {"id": 4, "error": {"code": -32603, "message": quota}})
         gem_reset = agy.plan_reset("gemini-4-neon-xhigh")
         claude_reset = agy.plan_reset("claude-opus")
     finally:
         agy.subprocess.run = real
-    other = result(1, failed, "context budget exceeded", "UNKNOWN")
-    denied = result(2, {"status": "SUCCESS", "denied_actions": [{"action": "command", "display_name": "Bash"}]})
-    expect(limit["error"] and limit["limit"] and limit["reset_at"] and limit["reset_at"].year == 2031
-           and gem_reset and gem_reset.year == 2030 and claude_reset and claude_reset.year == 2031,
-           "agy limit: a quota failure, or model-scoped reset from the plan's table, is misread",
-           limit, gem_reset, claude_reset)
-    expect(other["error"] and denied["error"] and "command (Bash)" in denied["reply"] and not (
-        other["limit"] or denied["limit"]), "agy result: a failure and a refused permission read as", other, denied)
+    for got in (limit, refused):
+        expect(got["ended"] and got["error"] and got["limit"] and got["reply"] == quota and got["reset_at"] and got["reset_at"].year == 2031,
+               "agy limit: a quota failure is misread", got)
+    expect(gem_reset and gem_reset.year == 2030 and claude_reset and claude_reset.year == 2031,
+           "agy limit: model-scoped reset from the plan's table is misread", gem_reset, claude_reset)
+    for n, (lines, reply, error, stop) in enumerate((
+            ([chunk("Hal"), chunk("lo"), ended], "Hallo", False, "end_turn"), ([chunk("a"), called, chunk("b", "s2"), ended], "b", False, "end_turn"),
+            ([chunk("\n\u26a0 INVALID (code 400): Bad thing.\n"), ended], "INVALID (code 400): Bad thing.", True, "failed"),
+            ([chunk("Take care:\n\u26a0 hot\n"), ended], "Take care:\n\u26a0 hot\n", False, "end_turn"),
+            ([chunk("a"), called, ended], "agy ended without a reply (end_turn)", True, "failed"),
+            ([chunk("half"), stopped], None, False, "cancelled"), ([chunk("half"), stopped, chunk("new", "s2"), ended], "new", False, "end_turn"),
+            ([{"id": 1, "error": {}}], "agy failed", True, "failed"))):
+        got = result(n + 2, *lines)
+        expect((got["reply"], got["error"], got["stop"], got["limit"], got["ended"]) == (reply, error, stop, False, True),
+               "agy result: %s is told as" % lines, got)
+    got = result(20, {"id": 2, "result": {"sessionId": SID}}, called)
+    expect(not got["ended"] and not got["error"] and got["session"] == SID and got["turns"] == 1,
+           "agy result: a run stopped before its result is not told as one", got)
     # limits.parse_wait, can_wait (raw reset vs cap before slack, > MAX_PAUSE, unknown reset), describe.
     expect(limits.parse_wait("0") == timedelta(0) and limits.parse_wait("5h") == timedelta(hours=5)
            and limits.parse_wait("none") is None, "limits.parse_wait failed")
@@ -2554,7 +2681,7 @@ def fork(source):
     return copy
 
 
-if a[:1] == ["acp"]:
+if a[:1] == ["acp"] and "--agent" not in a:
     for m in map(json.loads, sys.stdin):
         copy = fork(m["params"]["sessionId"]) if m["method"] == "session/fork" else None
         print(json.dumps({"id": m["id"], "result": {"sessionId": copy}}), flush=True)
@@ -2574,6 +2701,9 @@ os.environ["FH_VENDOR"] = name
 import checks
 TALK, working = os.path.exists(os.path.join(home, "talk")), False
 env, steps, inbox, bash_server = dict(os.environ), [], queue.Queue(), None
+# agy's prompts without an answer; its bash tool's permissions; set once it has a conversation.
+asked, allowed, opened = [], queue.Queue(), threading.Event()
+QUOTA = "You have exhausted your quota on this model."
 
 
 def keep(start, text):
@@ -2584,6 +2714,14 @@ def keep(start, text):
 
 def out(**e):
     print(json.dumps(e), flush=True)
+
+
+def update(kind, **more):
+    out(method="session/update", params={"sessionId": sid, "update": dict(more, sessionUpdate=kind)})
+
+
+def chunk(text, more=0):
+    update("agent_message_chunk", messageId="step-%%d" %% (len(steps) + more), content={"type": "text", "text": text})
 
 
 def open_session(session_id, resume):
@@ -2599,11 +2737,42 @@ def open_session(session_id, resume):
         steps.extend(map(tuple, json.load(open(os.path.join(home, "steps-" + sid)))))
 
 
+def acp(m, p, method):
+    # agy's input.
+    if not method:
+        allowed.put(m["result"]["outcome"].get("optionId"))
+    elif method in ("session/new", "session/resume"):
+        env.update((x["name"], x["value"]) for x in p["mcpServers"][0]["env"])
+        open_session(p.get("sessionId"), "sessionId" in p)
+        out(id=m["id"], result={"sessionId": sid, "models": {"currentModelId": "gemini-4-neon-high"}})
+        update("usage_update", used=0, size=1048576)
+        opened.set()
+    elif method == "session/cancel":
+        if asked:
+            inbox.put((None, "stop"))
+    elif method == "session/prompt":
+        text = p["prompt"][0]["text"]
+        if asked and (text == "too late" or any(mid is None for mid, _ in inbox.queue)):
+            return out(id=m["id"], error={"code": -32603, "message": "the running prompt is being cancelled"})
+        # The one before is answered as soon as agy has the next.
+        while asked:
+            out(id=asked.pop(0), result={"stopReason": "end_turn"})
+        asked.append(m["id"])
+        images = [b for b in p["prompt"][1:] if b["type"] == "image"]
+        open(os.path.join(home, "images"), "a").write(json.dumps(images) if images else "")
+        inbox.put((len(images), text))
+    else:
+        keep("model-", p["modelId"]) if method == "session/set_model" else None
+        out(id=m["id"], result={})
+
+
 def listen():
-    # Claude Code's and Codex's input; its end is theirs.
+    # The CLI's input; its end is the CLI's.
     for m in map(json.loads, sys.stdin):
         p, method = m.get("params") or {}, m.get("method")
-        if m.get("type") == "user":
+        if name == "agy":
+            acp(m, p, method)
+        elif m.get("type") == "user":
             inbox.put((m["uuid"], m["message"]["content"]))
         elif (m.get("request") or {}).get("subtype") == "get_context_usage":
             out(type="control_response", response={"subtype": "success", "response": {"rawMaxTokens": 1000000}})
@@ -2655,10 +2824,16 @@ def hear():
         out(type="user", isReplay=True, uuid=mid, message={"role": "user", "content": text})
     elif name == "codex":
         out(method="item/started", params={"item": {"type": "userMessage", "id": mid, "clientId": mid}})
-    if n == 0 and open(os.path.join(home, "limit")).read():
-        sys.stderr.write('AGY_ERROR: {"short_error": "You have exhausted your quota.", "status": "RESOURCE_EXHAUSTED"}\\n')
-        sys.exit(3)
+    limit = n == 0 and open(os.path.join(home, "limit")).read()
+    if limit == "unsaved":
+        out(id=asked.pop(), error={"code": -32603, "message": QUOTA})
+        return hear()
+    # agy saves a message, and with the first one the conversation, a moment after it got it.
+    time.sleep(0.5 * (name == "agy" and not steps))
     write("user", text)
+    if limit:
+        end(None, "spent")
+        return hear()
     return text
 
 
@@ -2674,13 +2849,15 @@ def write(*step):
         out(type="assistant", message=dict(lines[-1]["message"], content=content, usage={"input_tokens": 1e6}))
     elif name == "claude" and step[0] == "result":
         out(type="user", message=lines[-1]["message"])
-    elif name == "agy" and step[0] != "user":
-        tool = {"step_type": "tool", "tool_name": "mcp_fh_bash"}
-        out(event="step_update", step_update=dict(
-            {"call": dict(tool, state="ACTIVE", tool_info={"parameters": arguments(step[1])}),
-             "result": dict(tool, state="DONE", tool_info={"output": "Created At: 2026\\nCompleted At: 2026\\n" + step[1]}),
-             "say": {"step_type": "agent_response", "state": "DONE", "text_delta": step[1]}}[step[0]],
-            conversation_id=sid, step_index=len(steps) - (step[0] == "result")))
+    elif name == "agy" and step[0] == "call":
+        tool = {"toolCallId": step[2], "name": "mcp_fh_bash", "rawInput": arguments(step[1])}
+        update("tool_call", status="in_progress", **tool)
+        out(id="ask", method="session/request_permission", params={"sessionId": sid, "toolCall": tool, "options": [
+            {"optionId": "allow", "kind": "allow_once"}, {"optionId": "deny", "kind": "reject_once"}]})
+    elif name == "agy" and step[0] == "result":
+        update("tool_call_update", toolCallId=step[2], status="completed", rawOutput=step[1])
+    elif name == "agy" and step[0] == "say":
+        chunk(step[1])
     elif name == "codex" and step[0] in ("call", "result"):
         item = {"type": "mcpToolCall", "id": step[2], "arguments": arguments(step[1])}
         if n == 0:
@@ -2705,6 +2882,8 @@ def bash(command):
     write("call", command, call)
     if name == "claude":
         out(type="system", subtype="permission_denied", tool_use_id="other", message="A notice in words")
+    if name == "agy" and allowed.get() != "allow":
+        os._exit(9)
     # The model's call is known before bitless has it.
     time.sleep(3 * command.startswith("echo slowly"))
     bash_server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": len(steps), "method": "tools/call",
@@ -2715,8 +2894,12 @@ def bash(command):
     said = content[0]["text"]
     # What each CLI reports for a result with a picture; Codex does so when it is over 1 MiB.
     write("result", {"claude": content + [{"type": "text", "text": "[Image: source: /copy.png]"}],
-                     "codex": json.dumps({"content": content}, separators=(",", ":")),
-                     "agy": said + "\\n[Resource offloaded to file:///media_0]"}[name] if content[1:] else said, call)
+                     "codex": json.dumps({"content": content}, separators=(",", ":"))}[name] if content[1:] else said, call)
+    while name == "agy" and inbox.queue and inbox.queue[0][0]:
+        # The result's pictures, which came as a message while the command ran.
+        images, text = inbox.get()
+        write("raw", {"type": "USER_INPUT", "content": "<USER_REQUEST>\\n%%s\\n</USER_REQUEST>" %% text,
+                      "media": [{"uri": "/copy.png"}] * images, "step_index": len(steps)})
     return said
 
 
@@ -2729,8 +2912,13 @@ def end(reply, how="completed"):
             out(method="item/completed", params={"item": {"type": "agentMessage", "id": "m", "text": reply}})
         out(method="turn/completed", params={"turn": {"id": "t", "status": how}})
     else:
-        out(event="result", result={"status": "SUCCESS", "response": reply})
-        sys.exit()
+        if how == "spent":
+            chunk("\\n\u26a0 " + QUOTA + "\\n", 1)
+        elif reply and steps[-1][:2] != ("say", reply):
+            chunk(reply, 1)
+        for prompt in asked[:]:
+            asked.remove(prompt)
+            out(id=prompt, result={"stopReason": "cancelled" if how == "cancelled" else "end_turn"})
 
 
 if name == "claude":
@@ -2746,16 +2934,10 @@ elif name == "codex":
     setting = [x for x in a if x.startswith("mcp_servers.fh=")][0].split("=", 1)[1]
     env = json.loads(re.sub(r'([{,])(\\w+)=', r'\\1"\\2":', setting))["env"]
 else:
-    given = [x for x in a if x.startswith("--conversation=")] or [x for x in a[1:] if a[a.index(x) - 1] == "--conversation"]
-    open_session(given[0].split("=")[-1] if given else None, bool(given))
-    out(event="init", conversation_id=sid)
-    signal.signal(signal.SIGTERM, lambda *_: (os.write(1, json.dumps({"event": "result", "result": {
-        "status": "ERROR", "error": "interrupted", "finished_reason": "interrupted"}}).encode()), os._exit(3)))
-    # agy saves its message, and with it a new conversation, only after it named the conversation.
-    time.sleep(0.5)
-    inbox.put(("m", [x for x in a if x.startswith("--print=")][0][len("--print="):]))
-if name != "agy":
-    threading.Thread(target=listen, daemon=True).start()
+    keep("agent-", a[a.index("--agent") + 1])
+threading.Thread(target=listen, daemon=True).start()
+if name == "agy":
+    opened.wait()
 open(os.path.join(home, "cwd"), "w").write(os.getcwd())
 bash_server = subprocess.Popen([%(python)r, "-I", os.path.join(%(root)r, "src", "bash_server.py")], env=env,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -2771,8 +2953,8 @@ while TALK:
             text = text.split("\\n\\n", 1)[1]
         if text.startswith("run "):
             bash(text[4:])
-            # Claude Code reads what came meanwhile now, Codex the same; agy has no way in and is stopped here.
-            time.sleep(5 if name == "agy" else 0.2)
+            # What came meanwhile is read now.
+            time.sleep(0.2)
         elif text == "think":
             while inbox.empty() or name == "claude" and inbox.queue[-1][0]:
                 time.sleep(0.02)
@@ -2785,12 +2967,12 @@ while TALK:
             open(os.path.join(home, "deaf"), "w").close()
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
         elif text == "spend":
-            how = "You've hit your session limit · resets 3pm"
+            how = "spent" if name == "agy" else "You've hit your session limit · resets 3pm"
             break
         if inbox.empty():
             break
         if any(mid is None for mid, _ in inbox.queue):
-            how = "interrupted" if name == "codex" else "aborted_streaming"
+            how = {"codex": "interrupted", "agy": "cancelled", "claude": "aborted_streaming"}[name]
             inbox.queue.remove((None, "stop"))
             break
         text = hear()
@@ -2881,13 +3063,13 @@ def stopped_early(tmp):
 def driver(tmp):
     """The driver from start to end on the scripted CLI in an empty home: agy's usage limit before its conversation
     was saved, and on each vendor, and from a sandboxed shell, a restart from the edited context into a new session."""
-    def drive(vendor, name, *flags, limit=False):
+    def drive(vendor, name, *flags, limit=""):
         """One job: its exit code and output, what its label names, and what the CLI was given and left behind."""
         home, label = os.path.join(tmp, name + "-home"), "fh-check-%d-%s" % (os.getpid(), name)
         run_dir, listed = os.path.join(state.RUNS, label), os.path.join(
             state.STATE, "codex-models-0.0-%d.json" % os.getpid())
         for rel, text in (("work/AGENTS.md", "PROJECT RULE 5c1e\n"), ("work/edit.py", FAKE_EDIT),
-                          ("bin/" + vendor, FAKE_CLI), ("limit", "yes" * limit),
+                          ("bin/" + vendor, FAKE_CLI), ("limit", limit),
                           (".claude/pic", "HIDDEN-PICTURE"), (".claude/target", "untouched"),
                           ("probe", PROBE % ((os.path.realpath(home),) * 3) if "--sandbox" in flags else "true")):
             os.makedirs(os.path.dirname(os.path.join(home, rel)), exist_ok=True)
@@ -2918,9 +3100,9 @@ def driver(tmp):
             out="".join(left("images") + left("leaked", os.path.join(home, "work"))), cwd="".join(left("cwd")),
             target="".join(left("target", os.path.join(home, ".claude"))))
 
-    r = drive("agy", "agy-limit", "--max-limit-wait", "none", limit=True)
+    r = drive("agy", "agy-limit", "--max-limit-wait", "none", limit="unsaved")
     saved = os.path.join(r.home, ".gemini", "antigravity-cli", "brain", str(r.sid))
-    expect(r.code == 0 and len(r.calls) == 2 and "--conversation" not in r.calls[1] and os.path.isdir(saved),
+    expect(r.code == 0 and len(r.calls) == 2 and "resume" not in r.calls[1] and os.path.isdir(saved),
            "agy limit: with --max-limit-wait none a quota failure before the conversation was saved was not waited out "
            "and run again as a new one, which the label names", r.code, r.sid, r.calls, r.said)
     expect("PROJECT RULE 5c1e" in r.agent.split("\n---\n", 1)[-1] and r.messages == ["x", "x"],
@@ -2988,7 +3170,7 @@ def driver(tmp):
             continue
         r = drive(vendor, name + "-restart", "--no-context", *flags)
         second, cost = "".join(r.messages[1:2]), re.search(r"cost: (.*)", r.said)
-        expect(r.code == 0 and len(r.calls) == 2 and not {"--resume", "resume", "--conversation"} & set(r.calls[1])
+        expect(r.code == 0 and len(r.calls) == 2 and not {"--resume", "resume"} & set(r.calls[1])
                and "final: shell-kept\nside" in r.said and r.earlier not in (None, [], [r.sid])
                and "%s stopped for the restart" % vendor in r.said and "restart 1: 1 changed, 1 removed" in r.said,
                "restart (%s): the run did not stop at the paused call and go on in a new session with the shell as it "
@@ -3008,7 +3190,7 @@ def driver(tmp):
         texts = [e["content"][0]["content"]["text"] for e in r.shown if e.get("content")]
         expect([(e["status"], (e.get("rawOutput") or {}).get("exitCode")) for e in r.shown] == [
                ("failed", 1) if "--sandbox" in flags else ("completed", 0)] + [("completed", 0)] * 3
-               and "restart requested" in texts[2] and not any(x in "".join(texts) for x in ("[bitless]", "copy.png", "media_0")),
+               and "restart requested" in texts[2] and not any(x in "".join(texts) for x in ("[bitless]", "copy.png")),
                "restart (%s): a command, one with a picture or the one that restarts, is not shown with its own exit code, or "
                "with what the CLI added" % name, r.shown)
         # Each scripted session reports one size of its own; between the two comes that of the rows the second starts from.

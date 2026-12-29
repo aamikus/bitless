@@ -4,12 +4,10 @@
 Queues the images in $FH_VIEW_QUEUE; the MCP server adds them as image blocks after the command's text. The data goes
 in, not the path: the server runs outside the shell's sandbox and would open files the shell may not. An image whose
 long edge is over 1568 px is scaled down first (the API would scale it anyway; this keeps the session file small), with
-sips, or on Linux with what change() finds. Where $FH_VIEW_QUEUE-fit names a format and a size, a larger image goes in
-as parts of that format and size.
+sips, or on Linux with what change() finds.
 """
 import base64
 import glob
-import math
 import os
 import re
 import shutil
@@ -19,11 +17,7 @@ import sys
 
 MAX_EDGE = 1568
 MAX_BYTES = 3_750_000
-MAX_PARTS = 8
-SRGB = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
 SIPS = sys.platform == "darwin"
-# What holds a whole picture between two steps: neither form is lossy.
-WHOLE = "bmp" if SIPS else "png"
 MIME = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
 
 
@@ -71,19 +65,10 @@ class NoTool(Exception):
     pass
 
 
-def change(path, out, fmt=None, edge=None, quality=None, crop=None, plain=False):
-    """Write a picture to `out` as `fmt`, its long edge `edge`, or a band of it: `crop` is the band's height and width,
-    its top and the picture's height. `plain` is in sRGB and without metadata. On Linux all lose that, and none gets
-    larger."""
+def change(path, out, fmt=None, edge=None):
+    """Write a picture to `out` as `fmt`, its long edge `edge`. On Linux it loses its metadata and never gets larger."""
     if SIPS:
-        flags = ["-m", SRGB] if plain else []
-        if crop:
-            # sips ignores an offset that lies exactly on an edge.
-            at = min(max(crop[2], 0.001), crop[3] - crop[0] - 0.001)
-            flags += ["-c", str(crop[0]), str(crop[1]), "--cropOffset", str(at), "0"]
-        flags += ["-s", "format", fmt] if fmt else []
-        flags += ["-s", "formatOptions", str(quality)] if quality else []
-        flags += ["-Z", str(edge)] if edge else []
+        flags = (["-s", "format", fmt] if fmt else []) + (["-Z", str(edge)] if edge else [])
         p = subprocess.run(["sips", *flags, path, "--out", out], capture_output=True, text=True)
         if p.returncode or not os.path.exists(out):
             raise NoTool("sips has to read it (%s)" % p.stderr.strip()[-300:])
@@ -92,8 +77,7 @@ def change(path, out, fmt=None, edge=None, quality=None, crop=None, plain=False)
     for tool in filter(shutil.which, ("magick", "convert", "vips", "ffmpeg")):
         # Through pipes: each of them reads some file names as patterns or options.
         with open(path, "rb") as given, open(out, "wb") as made:
-            p = subprocess.run(command(tool, kind, fmt or kind, edge, quality, crop), stdin=given, stdout=made,
-                               stderr=subprocess.PIPE)
+            p = subprocess.run(command(tool, kind, fmt or kind, edge), stdin=given, stdout=made, stderr=subprocess.PIPE)
         if not p.returncode and os.path.getsize(out):
             return
         os.remove(out)
@@ -101,71 +85,22 @@ def change(path, out, fmt=None, edge=None, quality=None, crop=None, plain=False)
     raise NoTool("needs ImageMagick, which is not installed or cannot do it (%s); its package is imagemagick" % said)
 
 
-def command(tool, kind, fmt, edge, quality, crop):
+def command(tool, kind, fmt, edge):
     """What makes the change on Linux, from standard input to standard output."""
-    tall, wide, top = crop[:3] if crop else (0, 0, 0)
     if tool == "vips":
-        made = ".%s[strip%s]" % (fmt, ",Q=%d" % quality if quality else "")
+        made = ".%s[strip]" % fmt
         return (["vipsthumbnail", "stdin", "-s", "%dx%d>" % (edge, edge), "-o", made] if edge else
-                ["vips", "crop", "stdin", made, "0", str(top), str(wide), str(tall)] if crop else
                 ["vips", "autorot", "stdin", made])
     if tool == "ffmpeg":
-        does = (["crop=%d:%d:0:%d" % (wide, tall, top)] if crop else []) + (
-            ["scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease" % (edge, edge)] if edge else [])
-        # A jpeg's quality is a divisor there, and at most this one.
-        coder = {"jpeg": ["mjpeg", "-qmax", "69", "-q:v", str(min(69, 400 // (quality or 80)))], "webp": ["libwebp"]}
-        return ["ffmpeg", "-v", "error", "-i", "pipe:0", "-vf", ",".join(does or ["null"]), "-map_metadata", "-1",
-                "-frames:v", "1", "-c:v", *coder.get(fmt, [fmt]), "-f", "gif" if fmt == "gif" else "image2pipe",
-                "pipe:1"]
+        size = "scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease" % (edge, edge) if edge else "null"
+        # A jpeg's quality is a divisor there.
+        coder = {"jpeg": ["mjpeg", "-q:v", "5"], "webp": ["libwebp"]}
+        return ["ffmpeg", "-v", "error", "-i", "pipe:0", "-vf", size, "-map_metadata", "-1", "-frames:v", "1",
+                "-c:v", *coder.get(fmt, [fmt]), "-f", "gif" if fmt == "gif" else "image2pipe", "pipe:1"]
     return ([tool, kind + ":-[0]", "-auto-orient", "-strip"]
-            # Neither has transparency, and what is under it would show.
-            + (["-background", "white", "-alpha", "remove"] if fmt in ("jpeg", "heic") else [])
-            + (["-crop", "%dx%d+0+%d" % (wide, tall, top), "+repage"] if crop else [])
-            + (["-resize", "%dx%d>" % (edge, edge)] if edge else [])
-            + (["-quality", str(quality)] if quality else []) + [fmt + ":-"])
-
-
-def writable(path, fmt, stem):
-    """The format, or jpeg where nothing here writes it: heic takes a package of its own on Linux."""
-    try:
-        if not SIPS and fmt == "heic":
-            change(path, stem + ".heic", fmt, 64)
-    except NoTool:
-        return "jpeg"
-    return fmt
-
-
-def parts(path, fmt, most, stem):
-    """The image as files of at most `most` bytes: whole where a fair quality allows it, else as bands from top to
-    bottom, and only then at a lower quality and a smaller size."""
-    n = 1
-    for edge in (MAX_EDGE, 1000, 500):
-        for quality in (25, 10, 5):
-            while True:
-                files = bands(path, n, edge, fmt, quality, stem)
-                over = max(map(os.path.getsize, files)) / most
-                if over <= 1:
-                    return files
-                if n == MAX_PARTS:
-                    break
-                n = min(MAX_PARTS, max(n + 1, math.ceil(n * over)))
-    return files
-
-
-def bands(path, n, edge, fmt, quality, stem):
-    whole = stem + "." + WHOLE
-    w, h = size_of(path)
-    # Only when larger: sips would scale a small one up. Through BMP, which holds no metadata: sips copies it into every
-    # part, and it alone can be over the limit.
-    change(path, whole, WHOLE, edge if max(w, h) > edge else None, plain=True)
-    w, h = size_of(whole)
-    n = min(n, h)
-    files = []
-    for i in range(n):
-        top, end = h * i // n, h * (i + 1) // n
-        files.append("%s-%d.%s" % (stem, i, fmt))
-        change(whole, files[-1], fmt, quality=quality, crop=(end - top, w, top, h) if n > 1 else None)
-    return files
+            # A jpeg has no transparency, and what is under it would show.
+            + (["-background", "white", "-alpha", "remove"] if fmt == "jpeg" else [])
+            + (["-resize", "%dx%d>" % (edge, edge)] if edge else []) + [fmt + ":-"])
 
 
 def main(paths):
@@ -174,7 +109,6 @@ def main(paths):
         sys.exit("view: not inside a run (FH_VIEW_QUEUE is not set)")
     if not paths:
         sys.exit("usage: view FILE...")
-    fmt, most = open(q + "-fit").read().split() if os.path.exists(q + "-fit") else (None, 0)
     out = []
     for i, path in enumerate(paths):
         path = os.path.abspath(path)
@@ -188,14 +122,6 @@ def main(paths):
         wh = size_of(path)
         if not wh:
             sys.exit("view: %s is damaged: it does not say its size" % path)
-        if fmt and os.path.getsize(path) > int(most):
-            stem = os.path.join(os.path.dirname(q), "view-%d-%d" % (os.getpid(), i))
-            kind = writable(path, fmt, stem)
-            files = parts(path, kind, int(most), stem)
-            out += [(f, "image/" + kind) for f in files]
-            print("attached %s (%dx%d%s)" % (path, *wh, ", in %d parts from top to bottom" % len(files)
-                                             if len(files) > 1 else ""))
-            continue
         if max(wh) > MAX_EDGE or os.path.getsize(path) > MAX_BYTES:
             small = os.path.join(os.path.dirname(q), "view-%d-%d-%s" % (os.getpid(), i, os.path.basename(path)))
             # sips reads webp but does not write it.

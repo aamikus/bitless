@@ -48,6 +48,7 @@ TOOL = {
         "required": ["command"],
         "additionalProperties": False,
     },
+    **({"_meta": vendor.TOOL_META} if hasattr(vendor, "TOOL_META") else {}),
 }
 if os.environ.get("FH_DESCRIBE") == "1":
     # A client that shows the run names a step by it. It comes first, so that the model writes it before the command.
@@ -152,6 +153,8 @@ def handle(request):
                        "result": ctx.flat([{"type": "text", "text": text}] + images)}, open(ctx.PAUSED + ".tmp", "w"))
             os.rename(ctx.PAUSED + ".tmp", ctx.PAUSED)
             return HOLD
+        if images and hasattr(vendor, "hand_over"):
+            text, images = text + vendor.hand_over(images), []
         return {"content": [{"type": "text", "text": text}] + images}
     if method == "ping":
         return {}

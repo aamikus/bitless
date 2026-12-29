@@ -34,8 +34,8 @@ default the current one. The command prints the model's reply when the work is d
   changes, removes or adds lines with any tool, and `ctx restart` continues the task in a new session that starts from
   the edited file, with the shell as it was. The vendor's session files are only read, never written. Nothing else
   trims the context: the vendor's own compaction stays on near the model's window as a backstop.
-- **Images on request.** `view <file>` attaches an image to that command's result. Antigravity shows its model none over
-  10 KB, so there a larger one is compressed, and one with much detail arrives in up to eight parts.
+- **Images on request.** `view <file>` attaches an image to that command's result. One over 1568 px
+  is scaled down first.
 - **Pictures made on your plan.** `image "<prompt>" --out <file>` makes one, and with `--ref <file>` edits or goes by
   those given. Codex runs use Codex's image tool and Antigravity runs Google's. Claude Code has none, so its runs use
   Google's, or Codex's where `agy` is not installed; `--vendor codex` or `agy` picks. The CLI makes each in a short
@@ -71,6 +71,8 @@ default the current one. The command prints the model's reply when the work is d
 | Plan usage in the status line | no | yes, beside the cost | no |
 | Left in, cannot be switched off | the environment details Claude Code adds | three MCP resource tools; a `Wall time` line on each result | `manage_task` and two MCP resource tools; a time block in the first message; timestamps on each result |
 | Longest result the model sees | 40,000 characters | 40,000 characters | about 9,400 bytes: agy cuts results itself |
+| Longest wait for a command | its `timeout_s` | its `timeout_s` | 170 seconds: then it goes on in its own shell, and the model is told when it ends |
+| Longest message to the model | no limit | no limit | 190,000 bytes: agy cuts messages itself |
 
 ## Instructions, skills and MCP servers
 
@@ -105,9 +107,7 @@ The same command works whatever the run is doing, and returns once the model has
 | between two steps, starting a new session after `ctx restart`, or waiting for a usage limit to reset | the message waits in the run's `inbox/` until the model reads it |
 | finished | the message continues the conversation, on the settings the run had, and the reply is printed |
 
-On Claude Code and Codex this took about a second in our tests, 6 seconds at most. Antigravity has no input for
-it: bitless lets the running command return, stops `agy` and resumes the conversation with the message, which took 2
-to 4 seconds.
+This took about a second in our tests, 6 seconds at most.
 
 A run ends when the model has replied and nothing is left running. If it replies while a command it left running or a
 sub-run still goes on, the run stays open, and the result comes to the model as its next message.
@@ -263,16 +263,13 @@ The vendors' own installers put the CLIs in `~/.local/bin`, which has to be on y
   are not encrypted. On a machine without a desktop, `mcp login` prints the page's address and the `ssh -L` command
   that brings the answer back from the browser on your own machine.
 - **Pictures** are scaled and converted with ImageMagick, vips or ffmpeg, the first that is there: `apt install
-  imagemagick`. Without any, `view` still attaches a picture that is small enough (1568 px and 3.75 MB, on Antigravity
-  10 KB) and names the package for one that is not; a picture that `image` made is kept in the format it came in.
-  Antigravity's Gemini gets a large picture as HEIC only with `libheif-plugin-x265` installed too, else as a JPEG with
-  less detail.
+  imagemagick`. Without any, `view` still attaches a picture that is small enough (1568 px and 3.75 MB)
+  and names the package for one that is not; a picture that `image` made is kept in the format it came in.
 - **Short memory** is less than 10% of it available, or, by `/proc/pressure/memory`, some process waiting for memory
   in 10% of the last ten seconds; critical is less than 5%, or all of them waiting. It is the whole machine's, also in
   a container with a limit of its own.
-- **Long texts.** One argument of a program holds at most 128 KB, so a longer task needs `--file`, a message to
-  Antigravity or its edited context can have 128,000 bytes (190,000 on macOS), and `bitless ask` fails on a longer
-  prompt.
+- **Long texts.** One argument of a program holds at most 128 KB, so a longer task needs `--file`, and
+  `bitless ask` fails on a longer prompt.
 
 ## Checks
 

@@ -8,6 +8,7 @@ import fcntl
 import io
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -192,8 +193,6 @@ def careless(tmp):
                          os.walk(os.path.join(RUNS, label)) for f in files if where.endswith("/.agents/agents")])
         expect(told == [[["RULE-ONE"]], [["RULE-TWO"]]], "the prompt of a session that goes on has the folder's instructions as",
                told, said)
-        fit = os.path.join(RUNS, label, "view", "queue-fit")
-        expect(os.path.exists(fit) and open(fit).read() == checks.agy.view_fit(None), "view is not told what agy takes")
     with home(tmp, "claude", "unnamed") as (folder, work, label, env):
         run = subprocess.run(PY + [os.path.join(SRC, "wrapper.py"), "run", "x"], env=env, capture_output=True, text=True)
         expect(run.returncode == 2 and "required: --session" in run.stderr, "a run without a name ends with", run.stderr)
@@ -292,6 +291,24 @@ def nested(tmp):
                        "sub-run (%s): the end of one that nobody waited for is told as" % vendor, heard(folder), said)
 
 
+def seen(tmp):
+    """A picture that `view` attaches reaches the model whole and once, with its command's result."""
+    for vendor in ("claude", "codex", "agy"):
+        with home(tmp, vendor, vendor + "-seen") as (folder, work, label, env):
+            picture = checks.png(300, 200, random.Random(1).randbytes(180000))
+            open(os.path.join(work, "a.png"), "wb").write(picture)
+            said = starter(label, env)("run view a.png", work, "--vendor", vendor, "--no-context").communicate(timeout=60)[0]
+            got = open(os.path.join(folder, "images")).read()
+            sent = [b["data"] for b in json.loads(got.replace("[]", "") or "[]")]
+            expect(sent == [base64.b64encode(picture).decode()] and "final: got run view a.png" in said,
+                   "picture (%s): it does not reach the model whole and once" % vendor, len(sent), said)
+            if vendor == "agy":
+                rows = checks.agy.rows(os.path.join(RUNS, label, "session.jsonl"))
+                expect([r["role"] for r in rows] == ["user", "assistant", "tool_result", "assistant"]
+                       and rows[2]["content"].endswith("[image: %s/a.png]" % work), "picture (agy): `ctx` does not show it with "
+                       "its command's result", rows)
+
+
 def talk(tmp):
     """Messages to a working run and to an ended one, with the same command."""
     for vendor in ("claude", "codex", "agy"):
@@ -304,7 +321,7 @@ def talk(tmp):
             told = sender.communicate(timeout=30)[0]
             took = time.time() - t0
             said = run.communicate(timeout=30)[0]
-            expect(sender.returncode == 0 and "delivered" in told and took < (4 if vendor == "agy" else 2.5),
+            expect(sender.returncode == 0 and "delivered" in told and took < 2.5,
                    "message (%s): one to a run in a command is not read before the command ends" % vendor, took, told, said)
             texts = heard(folder)
             expect(run.returncode == 0 and texts[:2] == [SLOW, "hello"] and open(slow).read() == "begin\nend\n",
@@ -322,13 +339,12 @@ def talk(tmp):
             expect(all("delivered" in x for x in told) and heard(folder)[4:] == ["think", "enough"]
                    and "enough" in said.split("final: ")[-1], "message (%s): two in a row to a thinking model do not "
                    "each interrupt it" % vendor, heard(folder), told, said)
-            if vendor != "agy":
-                run = start("run echo slowly")
-                until(lambda: heard(folder)[-1] == "run echo slowly")
-                told = start("hello").communicate(timeout=30)[0]
-                said = run.communicate(timeout=30)[0]
-                expect("delivered" in told and re.search("final: got .*hello", said),
-                       "message (%s): one that comes between the model's call and its command interrupts it" % vendor, told, said)
+            run = start("run echo slowly")
+            until(lambda: heard(folder)[-1] == "run echo slowly")
+            told = start("hello").communicate(timeout=30)[0]
+            said = run.communicate(timeout=30)[0]
+            expect("delivered" in told and re.search("final: got .*hello", said),
+                   "message (%s): one that comes between the model's call and its command interrupts it" % vendor, told, said)
             run = start("run sh -c \"trap '' HUP; sleep %s; true\"" % NAP)
             until(lambda: running("^sleep " + NAP))
             start("hello").communicate(timeout=30)
@@ -337,11 +353,12 @@ def talk(tmp):
             t0, said = time.time(), run.communicate(timeout=40)[0]
             expect(time.time() - t0 < 4 and not os.listdir(os.path.join(run_dir, "inbox")) and not running("^sleep " + NAP),
                    "stop (%s): the run goes on, or the command that a message left running does" % vendor, said)
-            expect(vendor == "agy" or "stopped with the wrapper" not in said, "stop (%s): the CLI is killed instead of asked to "
+            expect("stopped with the wrapper" not in said, "stop (%s): the CLI is killed instead of asked to "
                    "end, and may not save its session" % vendor, said)
             calls = [json.load(open(os.path.join(folder, f))) for f in os.listdir(folder) if f.startswith("argv-")]
-            efforts = {c[c.index("--effort") + 1] if "--effort" in c else None for c in calls} if vendor != "codex" else {
-                open(os.path.join(folder, f)).read() for f in os.listdir(folder) if f.startswith("effort-")}
+            efforts = {c[c.index("--effort") + 1] if "--effort" in c else None for c in calls} if vendor == "claude" else {
+                open(os.path.join(folder, f)).read().replace("gemini-4-neon-", "") for f in os.listdir(folder)
+                if f.startswith(("effort-", "model-"))}
             expect(sum("resume" in c for c in calls) == len(calls) - 1 and efforts == {"low"},
                    "message (%s): an ended run is not resumed with the settings it had" % vendor, calls)
             before = heard(folder)
@@ -505,10 +522,10 @@ def first(tmp):
         expect(run.returncode == 0 and heard(folder) == ["x", "early"] and "interrupted" not in shown,
                "message (agy): one that comes before agy saved the first is lost, stops the run, or shows agy's own word "
                "for the stop", heard(folder), said, shown)
-        with open(os.path.join(folder, "argv-0")) as f:
-            expect("--effort" not in json.load(f), "agy: a model that names its effort gets another one beside it")
+        with open(os.path.join(folder, "model-0")) as f:
+            expect(f.read() == "m-low", "agy: a model that names its effort gets another one beside it")
     with home(tmp, "agy", "agy-wait") as (folder, work, label, env):
-        open(os.path.join(folder, "limit"), "w").write("yes")
+        open(os.path.join(folder, "limit"), "w").write("unsaved")
         run = starter(label, env)("x", work, "--vendor", "agy", "--no-context", "--max-limit-wait", "none")
         log = os.path.join(RUNS, label, "log.txt")
         until(lambda: os.path.exists(log) and "usage limit" in open(log).read())
@@ -554,7 +571,7 @@ def first(tmp):
     # Default fail-fast on usage limit (exit 3), limit.json, CLI no-message recovery, legacy label.json, and ACP exit 3.
     with home(tmp, "agy", "agy-limit-recover") as (folder, work, label, env):
         run_dir = os.path.join(RUNS, label)
-        open(os.path.join(folder, "limit"), "w").write("yes")
+        open(os.path.join(folder, "limit"), "w").write("unsaved")
         run = starter(label, env)("first task", work, "--vendor", "agy", "--no-context")
         said = run.communicate(timeout=30)[0]
         rec = json.load(open(os.path.join(run_dir, "limit.json")))
@@ -583,10 +600,22 @@ def first(tmp):
                                  env=env, capture_output=True, text=True, timeout=30)
         expect(refused.returncode != 0 and "did not stop on a usage limit" in (refused.stdout + refused.stderr),
                "limit CLI recovery: non-limit label was not refused", refused.returncode, refused.stdout + refused.stderr)
+    # A limit that agy met after it had saved the message: the conversation goes on from there.
+    with home(tmp, "agy", "agy-limit-saved") as (folder, work, label, env):
+        open(os.path.join(folder, "limit"), "w").write("saved")
+        run = starter(label, env)("first task", work, "--vendor", "agy", "--no-context")
+        said = run.communicate(timeout=30)[0]
+        expect(run.returncode == 3 and "Antigravity usage limit reached: You have exhausted your quota" in said
+               and not os.listdir(os.path.join(RUNS, label, "inbox")), "limit (agy): one after the message was saved ends the run with",
+               run.returncode, said)
+        again = subprocess.run(PY + [os.path.join(SRC, "wrapper.py"), "resume", "--skip-version-check", "--session", label],
+                               env=env, capture_output=True, text=True, timeout=30)
+        expect(again.returncode == 0 and heard(folder) == ["first task", "continue"], "limit (agy): the saved message is given "
+               "again, or the conversation does not go on", heard(folder), again.stdout + again.stderr)
     # ACP exit 3 returns clean structured message (not acp.txt dump), does not duplicate as assistant text, preserves
     # unread inbox messages without restarting in a loop, and recovers cleanly on the next prompt.
     with home(tmp, "agy", "agy-acp-limit") as (folder, work, label, env):
-        open(os.path.join(folder, "limit"), "w").write("yes")
+        open(os.path.join(folder, "limit"), "w").write("unsaved")
         c = Client("agy", env)
         sid = c.ask("session/new", cwd=work, mcpServers=[])["sessionId"]
         err = c.wait(c.say(sid, "do thing"))
@@ -604,7 +633,7 @@ def first(tmp):
         c.end()
     # Explicit wait under ACP emits trailing newline on [bitless] notice so bb renders it while waiting.
     with home(tmp, "agy", "agy-acp-wait-nl") as (folder, work, label, env):
-        open(os.path.join(folder, "limit"), "w").write("yes")
+        open(os.path.join(folder, "limit"), "w").write("unsaved")
         c = Client("agy", env, "--max-limit-wait", "none")
         sid = c.ask("session/new", cwd=work, mcpServers=[])["sessionId"]
         asked = c.say(sid, "wait test")
@@ -1505,6 +1534,27 @@ def guarded(tmp):
             shelld.stop(d)
             daemon.wait(20)
         c.end()
+
+
+def patience(tmp):
+    """A shell whose vendor gives up on long calls returns a running command in time, and one with a shorter timeout ends."""
+    folder = os.path.join(os.path.realpath(tmp), "sh")
+    os.makedirs(folder)
+    daemon = subprocess.Popen(PY + [os.path.join(SRC, "shelld.py"), "serve", folder, folder], start_new_session=True,
+                              stderr=subprocess.DEVNULL, env=dict(os.environ, FH_MAX_CALL_S="1.5"))
+    try:
+        until(lambda: shelld.is_up(folder))
+        t0, got = time.time(), shelld.request(folder, {"command": "echo a; sleep 3; echo b", "timeout": 30}, 30)
+        expect(got["output"] == "a\n" and got["status"].startswith("still running, with 28 s left") and time.time() - t0 < 2.9,
+               "shell: a call that its vendor would give up on does not return before", got, time.time() - t0)
+        got = shelld.request(folder, {"command": "sleep 9", "timeout": 1}, 30)
+        expect("after 1s timeout" in got["status"], "shell: a timeout shorter than the longest call does not end its command", got)
+        until(lambda: shelld.request(folder, {"jobs": True}, 30)["ended"], 5)
+        got = open(os.path.join(folder, "cmd", "1.out")).read() if os.path.exists(os.path.join(folder, "cmd", "1.out")) else None
+        expect(got in (None, "a\nb\n"), "shell: a command whose call returned early does not go on to its end", got)
+    finally:
+        shelld.stop(folder)
+        daemon.wait(10)
 
 
 def capped(tmp):

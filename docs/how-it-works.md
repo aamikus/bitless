@@ -99,9 +99,9 @@ model's choice.
 
 ### Antigravity
 
-- It takes no input while it works. A message stops it and resumes it with the text, which takes 2 to 4 seconds.
+- Its plain command takes no input while it works, so bitless talks to `agy acp`, the interface it has for editors.
 - It cuts tool results at about 10 KB, so bitless keeps each one below that and saves the full output to a file.
-- It shows its model no picture above 10 KB. Larger ones are compressed and sent in up to eight parts.
+- It shows its model no picture above 10 KB from an added tool. bitless sends pictures as a message instead, which has no such limit.
 - After its own summary only the system prompt is sure to survive, so the instructions live there.
 
 ## When a CLI changes

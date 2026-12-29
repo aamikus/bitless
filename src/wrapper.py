@@ -452,9 +452,6 @@ for stale in (restart_flag, paused_file):
 view_queue = os.path.join(run_dir, "view", "queue")
 spawn_queue = os.path.join(run_dir, "spawn")
 os.makedirs(os.path.dirname(view_queue), exist_ok=True)
-if hasattr(vendor, "view_fit"):
-    # On every start: a resume can bring another model.
-    open(view_queue + "-fit", "w").write(vendor.view_fit(a.model))
 server_env = {"FH_TRANSCRIPT": session, "CTX_DIR": ctx_dir, "FH_VIEW_QUEUE": view_queue, "FH_SHELL_DIR": shell_dir,
               "FH_START": "%d" % time.time(), "FH_VENDOR": a.vendor}
 if fork:
@@ -698,11 +695,11 @@ def leave_cli():
 atexit.register(leave_cli)
 
 
-def learn(out):
+def learn():
     """Take the session id once the vendor has named the session, and link and save the session once its file exists."""
     global sid, saved_sid
     if vendor.ASSIGNS_SESSION and not sid:
-        sid = run_facts.sid = live.sid if live else vendor.started(out)
+        sid = run_facts.sid = live.sid
         if sid:
             note("session %s" % sid)
     if vendor.ASSIGNS_SESSION and sid and not os.path.lexists(session):
@@ -713,14 +710,14 @@ def learn(out):
 
 
 # The commands the model waits for, by the call's id; the messages the CLI was given and has not read, by the id it got;
-# pieces of text not yet in events.jsonl; the turn's text so far; when the model last got a result.
+# pieces of text not yet in events.jsonl; the turn's text so far.
 calls, sent, pieces, spoken = {}, {}, [], []
-looked = flushed = 0
+flushed = 0
 # When a reply ended with a message unread; when the CLI was last asked to read one now.
 over, hurried = None, 0
 restarts = 0
 # The model's context window. A CLI that has just started may not have named it yet.
-window = vendor.window(a.model) if hasattr(vendor, "window") else None
+window = None
 # What the model is to be told of the machine and has not read.
 alarm = None
 CHUNK = {"text": "agent_message_chunk", "thought": "agent_thought_chunk"}
@@ -833,7 +830,7 @@ def show_usage(used=None):
 
 def take(kind, *said):
     """Act on one thing the CLI's output says (see claude.Live.read); True when the reply has ended."""
-    global looked, over
+    global over
     if kind in CHUNK:
         if pieces and pieces[0][:2] != (CHUNK[kind], said[0]):
             emit()
@@ -847,7 +844,6 @@ def take(kind, *said):
               "status": "in_progress", "rawInput": dict({"command": command}, **({"description": does, "cwd": workdir} if does else {}))})
     elif kind == "result":
         command = calls.pop(said[0], None)
-        looked = time.time()
         broker.seen(said[1])
         show_result(said[0], said[1] if STATUS.search(said[1]) else held_back(command) or said[1])
         show_usage()
@@ -856,6 +852,9 @@ def take(kind, *said):
         read(said[0])
     elif kind == "unread":
         sent.pop(said[0], None)
+    elif kind == "cut":
+        # The dropped step's command goes on by itself, and the shell is free for the next one.
+        shell(detach=True)
     elif kind == "end":
         show_usage()
         if said[0]:
@@ -869,18 +868,11 @@ def take(kind, *said):
 def deliver():
     """Give the working CLI the messages that came in and the alarm, and see that it reads them soon: a running command returns early,
     and a thought or reply in progress is interrupted."""
-    global looked, hurried
+    global hurried
     fresh, warning, now = waiting(), pending(), time.time()
     news = fresh or warning
     # The message that started the turn is read first.
     if any(not m["late"] for m in sent.values()):
-        return
-    if not live:
-        # No way in: once the model has the result of a command still running, the CLI is stopped, then resumed with them.
-        if news and shell(detach=True).get("running"):
-            looked = now
-        elif news and now - looked > 1:
-            stop_vendor("for a message")
         return
     if news:
         mid = str(uuid.uuid4())
@@ -911,13 +903,12 @@ def open_cli(resume, message):
     global proc, lines, live, errors
     errors = os.path.join(run_dir, "err-%d.txt" % (n_run - 1))
     argv, env = vendor.command(run_facts, message, resume)
-    keeps_input = hasattr(vendor, "Live")
     proc = subprocess.Popen(argv, cwd=run_dir if getattr(vendor, "OWN_FOLDER", False) else workdir, env=env,
-                            stdin=subprocess.PIPE if keeps_input else subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=open(errors, "w"), start_new_session=True)
     lines = queue.Queue()
     threading.Thread(target=pump, args=(proc.stdout, lines), daemon=True).start()
-    live = vendor.Live(run_facts, send, resume) if keeps_input else None
+    live = vendor.Live(run_facts, send, resume)
 
 
 def turn(resume, message, files=()):
@@ -935,22 +926,14 @@ def turn(resume, message, files=()):
         close_cli()
     # Never an id it was given before: Claude Code says nothing to one that it has.
     mid = str(uuid.uuid4())
-    before_user = vendor.user_turns(session) if os.path.exists(session) else 0
     if not proc:
         if vendor.ASSIGNS_SESSION and not resume:
             # One that a CLI named and never saved is none.
             sid = run_facts.sid = None
         open_cli(resume, message)
     sent[mid] = {"files": files, "late": 0, "alarm": None}
-    if live:
-        live.begin(message, mid)
-    reader = live.read if live else vendor.read
+    live.begin(message, mid)
     line, ended = "", False
-
-    def saved():
-        """Without a way in, the CLI has read the message once its session persists a new user turn."""
-        if not live and os.path.exists(session) and vendor.user_turns(session) > before_user:
-            read(mid)
 
     def hear():
         """Take the CLI's next line, if one comes; whether the turn is over."""
@@ -959,24 +942,22 @@ def turn(resume, message, files=()):
             line = lines.get(timeout=0.1)
         except queue.Empty:
             line = ""
-            return bool(over and time.time() - over > 10)
         try:
             event = json.loads(line or "{}")
         except ValueError:
             event = {}
         event = event if isinstance(event, dict) else {}
-        said = list(reader(event))
+        said = list(live.read(event))
         # A long result, as one with a picture, is in the vendor's session and in events.jsonl.
         long = len(line or "") > LONG_LINE and any(kind == "result" for kind, *_ in said)
-        if line and not long and not (live and live.partial(event)):
+        if line and not long and not live.partial(event):
             out.write(line)
             out.flush()
-        return any([take(*each) for each in said])
+        return any([take(*each) for each in said]) or bool(line == "" and over and time.time() - over > 10)
 
     try:
         while line is not None and not ended:
-            learn(out.name)
-            saved()
+            learn()
             if pieces and time.time() - flushed > 0.1:
                 emit()
             if os.path.exists(paused_file):
@@ -992,15 +973,13 @@ def turn(resume, message, files=()):
         if shell(interrupt=True).get("interrupted"):
             while calls and line is not None and time.time() < until:
                 hear()
-        if live:
-            live.interrupt()
-            until = time.time() + 2
-            while line is not None and not (hear() or over) and time.time() < until:
-                pass
+        live.interrupt()
+        until = time.time() + 2
+        while line is not None and not (hear() or over) and time.time() < until:
+            pass
         raise
     finally:
-        learn(out.name)
-        saved()
+        learn()
         # The last text goes out also when no command is left.
         emit()
         for call, command in calls.items():
@@ -1017,7 +996,7 @@ def turn(resume, message, files=()):
         # It may still go on with a message it was given, and the next turn gives it that one again.
         stop_vendor("with a message unread")
         proc = None
-    learn(out.name)
+    learn()
     out.close()
     sent.clear()
     result = vendor.result(out.name, session, a.model)

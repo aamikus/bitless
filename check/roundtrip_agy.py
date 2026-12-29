@@ -21,8 +21,9 @@ import roundtrip  # noqa: E402
 from roundtrip import Fail, failed  # noqa: E402
 from vendors import agy  # noqa: E402
 CHEAP = ("--no-context", "--model", "gemini-4-hydrogen-low")
-# agy is stopped and started again for a message.
-READ_S = 10
+READ_S = 5
+# A tool result holds none above 10 KB on agy, a message does.
+SMALL, LARGE = 5_000, 1_000_000
 # Two results of the task pass this, so agy compacts before the third call.
 COMPACT_AT = 8000
 TASK = ("Run `echo %s; seq 1 2000` with bash exactly as written. Then run `seq 2001 4000` with bash exactly as "
@@ -30,7 +31,7 @@ TASK = ("Run `echo %s; seq 1 2000` with bash exactly as written. Then run `seq 2
         "Then reply with the single word: ok")
 AGAIN = "Run `cat again.txt` with bash exactly as written, then reply with exactly what it printed."
 COLORS = {"red": (225, 30, 30), "green": (30, 160, 50), "blue": (30, 60, 220), "yellow": (245, 220, 30)}
-LOOK = ("Run `view full.png large.png` with bash exactly as written, then reply with the color of each picture in that "
+LOOK = ("Run `view small.png large.png` with bash exactly as written, then reply with the color of each picture in that "
         "order, two words out of: red, green, blue, yellow. If a picture does not reach you, reply: none")
 # Without the tool the model has nothing to call, and a managed account can be the reason.
 NO_TOOL = ("; if the bash tool never ran, the account may block MCP servers: a Gemini Enterprise seat's admin controls "
@@ -97,16 +98,14 @@ def before(label, workdir, rep):
              % (b["results"][-1]["session"], a["sid"], str(b["results"][-1]["reply"])[:200]))
     line("run B: resumed %s" % a["sid"])
 
-    # One as large as view sends untouched, one it has to fit.
     colors = secrets.SystemRandom().sample(sorted(COLORS), 2)
-    picture(os.path.join(workdir, "full.png"), colors[0], agy.PICTURE_BYTES)
-    picture(os.path.join(workdir, "large.png"), colors[1], 5 * agy.PICTURE_BYTES)
+    picture(os.path.join(workdir, "small.png"), colors[0], SMALL)
+    picture(os.path.join(workdir, "large.png"), colors[1], LARGE)
     c = wrapper(label + "-c", workdir, "--no-ctx", LOOK)
     rep["usage"].append(c["cost"])
     why = failed("run C", c)
     said = str(c["results"][-1]["reply"]) if c["results"] else ""
     if why or [w for w in said.lower().replace(",", " ").split() if w in COLORS] != colors:
-        fail(why or "run C: the model did not see pictures of %s and %s that view sent it, so agy may show less than "
-             "%d bytes of one now: %r" % (*colors, agy.PICTURE_BYTES, said[:200]))
+        fail(why or "run C: the model did not see pictures of %s and %s that view sent it: %r" % (*colors, said[:200]))
     line("run C: saw %s" % " and ".join(colors))
     roundtrip.messages("agy", label + "-messages", workdir, rep, *CHEAP)

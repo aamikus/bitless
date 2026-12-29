@@ -14,10 +14,21 @@ December 2026.
 - **Cost:** bitless was cheaper in 114 of 120 pairs.
 - **Tokens:** 532M with bitless and 997M without, 47% fewer: 60% with GPT, 59% with Fable, 56% with Opus and 23% with Gemini. The cost
   falls less, as most of the tokens saved are cached ones, which are cheap.
-- **Quality:** three of the four models solved as many issues with bitless as without. Fable solved fewer, and I don't know why.
-  It could be chance. In five of the seven pairs where only stock solved the issue, both runs hit the time limit.
-- **Fable without context editing:** bitless lets the model edit its own context. I ran Fable 40 more times on ten of the issues
-  to see if that was the cause. It solved 10 of 20 with editing on and 12 of 20 with it off, which doesn't explain the gap.
+- **Quality:** three of the four models solved as many issues with bitless as without. Fable solved fewer, [also when I ran it again](#fable-reruns).
+
+## Fable reruns
+
+I ran Fable 60 more times, on the ten issues where it had edited its own context:
+
+| Ten issues, two runs each | Solved |
+|---|--:|
+| Claude Code on its own | 14 of 20 |
+| bitless | 10 of 20 |
+| bitless without context editing (`--no-ctx`) | 12 of 20 |
+
+The numbers are too small to rule out chance. In most lost runs the work was
+nearly done and one or two details were wrong, and Fable often got the same ones wrong without bitless. On tuikit#53 the context
+editing was to blame: Fable noticed a bug, left it out of its note when it cut its context, and never came back to it.
 
 ## How it was run
 
@@ -25,7 +36,7 @@ December 2026.
   are the first 15 of the 30 [Longtail-SWE](https://github.com/SWE-rebench/Longtail-SWE) tasks in Randal Olson's [Superpowers
   benchmark](https://github.com/rhiever/superpowers-benchmark).
 - **Solved** means that all tests of the original pull request pass. The grader lost test output on lua#285, so I judged five of
-  its runs by hand from the log.
+  its runs by hand from the log, and five more of the Fable reruns.
 - **Cost** is each CLI's own token count at the vendor's API prices. On a subscription those tokens count against your limits
   instead.
 - **Same conditions:** both setups had the same model at high effort, no personal instructions and 60 minutes per run. 23 runs
@@ -44,7 +55,7 @@ Cost, time, tokens and result:
 - [Round 1](benchmark/15-issues.csv): Fable, Codex and Antigravity
 - [Round 2](benchmark/15-issues-round-2.csv): Opus, Codex and Antigravity
 - [Round 3](benchmark/15-issues-round-3.csv): Fable and Opus
-- [Fable with and without context editing](benchmark/fable-context-editing.csv)
+- [The Fable reruns](benchmark/fable-reruns.csv): on its own, with bitless, and with bitless but no context editing
 - [A small test before these](benchmark/5-issues.csv), on five of the issues with Opus 5.5, GPT-6.2 Sol and Gemini 4 Neon: bitless
   was cheaper in all 15 pairs and solved 10 issues, stock 11.
 

@@ -39,6 +39,14 @@ file. The shell keeps its folder, variables and background jobs.
 FreeHand edits the live conversation. The vendor CLIs keep theirs in their own session files, which bitless reads but never
 changes, so it starts a new session instead.
 
+### What can go wrong
+
+The model can cut something it still needs, or note what it decided but not why. In my benchmark Fable [lost an issue that
+way](benchmark.md#fable-reruns). Pictures don't come along either: the new session gets their file names, and the model has to
+open them again. The full output of every command stays on disk, so it can look things up.
+
+With `--no-ctx` the model can't edit its context. The CLI then shortens long conversations itself, as it does without bitless.
+
 ### Context use in my own sessions
 
 When a conversation gets too long for the model, the CLI compacts it: it replaces the conversation with a short summary, and the

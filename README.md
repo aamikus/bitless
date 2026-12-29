@@ -47,11 +47,12 @@ I gave four models the same 15 open-source issues, with bitless and without, twi
   </picture>
 </p>
 
-- **Cost:** 27% less at API prices, and cheaper in 114 of 120 pairs. On a subscription, that should leave more of your usage limits.
+- **Cost:** 27% less at API prices, and cheaper in 114 of 120 pairs. I haven't measured how much further a
+  subscription goes with it.
 - **Tokens:** 47% fewer in total: 60% with GPT, 59% with Fable, 56% with Opus and 23% with Gemini. The cost falls less, as most of
   the tokens saved are cached ones, which are cheap.
-- **Quality:** Opus, GPT and Gemini solved as many issues either way, 59 of 90. Fable solved fewer with bitless, 14 of 30 against 20.
-  It could be chance and I haven't found a cause, but it's worth knowing if you use Fable.
+- **Quality:** Opus, GPT and Gemini solved as many issues either way, 59 of 90. Fable solved fewer with bitless,
+  14 of 30 against 20 ([more on that](docs/benchmark.md#fable-reruns)).
 - **Time:** about the same in total. Fable was faster, GPT a little faster and Gemini slower.
 
 [All issues and results](docs/benchmark.md)
@@ -61,11 +62,24 @@ I gave four models the same 15 open-source issues, with bitless and without, twi
 - One `AGENTS.md`, one set of skills and one set of MCP servers for all three CLIs.
 - You can steer the model while it works: send a message, and it usually picks it up within seconds.
 - A session can start more sessions, on any of the three CLIs. You can say how to split the work, such as Claude writing the code
-  and Codex reviewing it, or let the model decide. I noticed that models rarely do this unless they know they can, so the first
-  message tells them.
+  and Codex reviewing it, or let the model decide.
 - Build any workflow you like on top of it: `bitless` is a normal command, so your scripts and other agents can start it too.
 - Bring your own editor. bitless has no desktop app and never will: use it in the terminal, in [bb](https://getbb.app) with the
   plugin I wrote for it, or in any app that speaks ACP ([Agent Client Protocol](https://agentclientprotocol.com)).
+
+## Limitations
+
+- **The model can cut too much.** When it shortens its context, it can drop something it still needs. `--no-ctx`
+  [turns this off](docs/how-it-works.md#what-can-go-wrong).
+- **Models don't always know when to start other sessions.** The first message tells them that they can, but often you still have to
+  ask. It also isn't always the fastest or cheapest way to do a task.
+- **Bash is all you get.** The CLIs' own tools are gone, web search too. I mostly see that as an advantage: you add what you need, and
+  nothing else is loaded. Some tools take extra work, though. Figma only lets certain apps connect to its MCP server, so I had to write
+  my own, which isn't part of bitless.
+- **Only Claude Code checks commands.** Its auto mode still works and can refuse one. The safety checks of Codex and Antigravity don't
+  cover bitless's shell, so [isolate them properly](docs/reference.md#sandboxing-the-shell).
+- **It depends on the model.** Fable solved fewer issues, and in FreeHand's tests weaker models did better in their makers' own CLIs.
+- **A CLI update can break bitless.** That's why bitless tests each new version with a short session before using it.
 
 ## Set it up
 
@@ -76,8 +90,7 @@ bitless has no sign-in, so first sign in with your favourite provider(s): [Claud
 Set up bitless for me: https://raw.githubusercontent.com/aamikus/bitless/main/docs/setup.md
 ```
 
-It downloads bitless, adds the `bitless` command and runs a short test on your plan. This works on macOS and Linux. Use it with a
-strong model: in FreeHand's tests, weaker ones did better in their makers' own CLIs.
+It downloads bitless, adds the `bitless` command and runs a short test on your plan. This works on macOS and Linux.
 
 > [!WARNING]
 > The model runs commands with your permissions, never asks first and can reach files outside your project. To limit

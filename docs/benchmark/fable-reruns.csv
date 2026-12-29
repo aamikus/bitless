@@ -1,41 +1,61 @@
 issue,round,cli,model,effort,setup,solved,cost_usd,minutes,stopped_at_60_min,input_tokens,cached_input_tokens,output_tokens
 agentjido/req_llm#887,1,Claude Code,claude-fable-5-2,high,bitless,no,10.21,43.0,no,8344492,8088640,112412
 agentjido/req_llm#887,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,no,12.31,60.0,yes,15354355,15077801,121699
+agentjido/req_llm#887,1,Claude Code,claude-fable-5-2,high,stock,no,11.39,30.3,no,12413414,12161999,123471
 agentjido/req_llm#887,2,Claude Code,claude-fable-5-2,high,bitless,no,10.19,41.1,no,8578207,8323422,111284
 agentjido/req_llm#887,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,11.62,47.4,no,12460668,12204403,126973
+agentjido/req_llm#887,2,Claude Code,claude-fable-5-2,high,stock,no,11.25,35.6,no,12324779,12080035,123057
 almartin82/njschooldata#278,1,Claude Code,claude-fable-5-2,high,bitless,no,6.78,16.3,no,2554496,2357109,78730
 almartin82/njschooldata#278,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,no,7.52,17.0,no,4700688,4504142,86986
+almartin82/njschooldata#278,1,Claude Code,claude-fable-5-2,high,stock,yes,9.96,19.9,no,10499783,10265528,104055
 almartin82/njschooldata#278,2,Claude Code,claude-fable-5-2,high,bitless,no,10.40,24.0,no,3249542,2936246,120152
 almartin82/njschooldata#278,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,7.35,18.4,no,5119097,4936461,85988
+almartin82/njschooldata#278,2,Claude Code,claude-fable-5-2,high,stock,no,8.37,21.1,no,7852863,7653565,91375
 coder/claudecode.nvim#290,1,Claude Code,claude-fable-5-2,high,bitless,yes,5.05,10.8,no,2534056,2395074,58585
 coder/claudecode.nvim#290,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,5.97,13.3,no,3485527,3328389,69675
+coder/claudecode.nvim#290,1,Claude Code,claude-fable-5-2,high,stock,yes,8.18,16.4,no,5817344,5618285,96819
 coder/claudecode.nvim#290,2,Claude Code,claude-fable-5-2,high,bitless,yes,5.61,14.4,no,3548662,3406597,66288
 coder/claudecode.nvim#290,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,5.23,12.3,no,2914104,2772902,60505
+coder/claudecode.nvim#290,2,Claude Code,claude-fable-5-2,high,stock,yes,7.36,15.1,no,4946630,4760253,85663
 jeong-sik/masc#1250,1,Claude Code,claude-fable-5-2,high,bitless,yes,11.71,60.0,yes,8232331,7918193,127534
 jeong-sik/masc#1250,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,13.97,60.0,yes,16791081,16498248,149685
+jeong-sik/masc#1250,1,Claude Code,claude-fable-5-2,high,stock,yes,14.29,60.0,yes,21319938,21030788,136530
 jeong-sik/masc#1250,2,Claude Code,claude-fable-5-2,high,bitless,yes,12.88,60.0,yes,8104555,7743478,139030
 jeong-sik/masc#1250,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,no,14.08,60.0,yes,21026689,20747204,136511
+jeong-sik/masc#1250,2,Claude Code,claude-fable-5-2,high,stock,yes,14.85,60.0,yes,18856407,18549007,155669
 jeong-sik/masc#4997,1,Claude Code,claude-fable-5-2,high,bitless,yes,6.61,32.5,no,4293078,4099681,67394
 jeong-sik/masc#4997,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,8.26,60.0,yes,9063696,8847032,75573
+jeong-sik/masc#4997,1,Claude Code,claude-fable-5-2,high,stock,yes,11.38,60.0,yes,20313460,20076811,89482
 jeong-sik/masc#4997,2,Claude Code,claude-fable-5-2,high,bitless,yes,8.30,43.7,no,5816973,5588144,88183
 jeong-sik/masc#4997,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,7.26,28.9,no,9415209,9245917,67659
+jeong-sik/masc#4997,2,Claude Code,claude-fable-5-2,high,stock,yes,8.29,50.8,no,11810203,11610089,69280
 MIT-LAE/IdealGasThermo.jl#11,1,Claude Code,claude-fable-5-2,high,bitless,no,16.87,60.0,yes,5634094,5196975,221033
 MIT-LAE/IdealGasThermo.jl#11,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,no,19.06,60.0,yes,16373466,16020840,255498
+MIT-LAE/IdealGasThermo.jl#11,1,Claude Code,claude-fable-5-2,high,stock,no,18.20,60.0,yes,15533839,15191954,242411
 MIT-LAE/IdealGasThermo.jl#11,2,Claude Code,claude-fable-5-2,high,bitless,no,20.28,60.0,yes,6828212,6286436,258807
 MIT-LAE/IdealGasThermo.jl#11,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,no,15.60,60.0,yes,10990924,10681213,212759
+MIT-LAE/IdealGasThermo.jl#11,2,Claude Code,claude-fable-5-2,high,stock,no,16.95,60.0,yes,13915863,13591673,226016
 phranck/tuikit#53,1,Claude Code,claude-fable-5-2,high,bitless,no,16.40,60.0,yes,9962616,9516370,183907
 phranck/tuikit#53,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,18.73,60.0,yes,23577245,23219352,209137
+phranck/tuikit#53,1,Claude Code,claude-fable-5-2,high,stock,yes,18.43,60.0,yes,20073835,19687469,207773
 phranck/tuikit#53,2,Claude Code,claude-fable-5-2,high,bitless,no,16.70,60.0,yes,12005618,11597695,196330
 phranck/tuikit#53,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,no,21.80,60.0,yes,27649384,27249499,248960
+phranck/tuikit#53,2,Claude Code,claude-fable-5-2,high,stock,yes,18.36,60.0,yes,19879492,19499766,209563
 sudo-tee/opencode.nvim#367,1,Claude Code,claude-fable-5-2,high,bitless,no,9.76,25.2,no,5993329,5724885,107912
 sudo-tee/opencode.nvim#367,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,10.07,26.5,no,9326907,9091363,112191
+sudo-tee/opencode.nvim#367,1,Claude Code,claude-fable-5-2,high,stock,yes,11.64,25.1,no,12031704,11772895,128526
 sudo-tee/opencode.nvim#367,2,Claude Code,claude-fable-5-2,high,bitless,yes,10.55,28.1,no,4284319,3998832,129635
 sudo-tee/opencode.nvim#367,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,8.77,20.7,no,6990811,6771650,97764
+sudo-tee/opencode.nvim#367,2,Claude Code,claude-fable-5-2,high,stock,yes,12.23,33.7,no,14071016,13804942,130352
 TulipaEnergy/TulipaEnergyModel.jl#1653,1,Claude Code,claude-fable-5-2,high,bitless,yes,6.86,60.0,yes,3781986,3562727,65968
 TulipaEnergy/TulipaEnergyModel.jl#1653,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,no,7.84,60.0,yes,9450907,9249064,69123
+TulipaEnergy/TulipaEnergyModel.jl#1653,1,Claude Code,claude-fable-5-2,high,stock,no,6.86,60.0,yes,8906406,8736466,59743
 TulipaEnergy/TulipaEnergyModel.jl#1653,2,Claude Code,claude-fable-5-2,high,bitless,no,6.92,60.0,yes,4957000,4756526,69016
 TulipaEnergy/TulipaEnergyModel.jl#1653,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,no,7.67,60.0,yes,9247358,9062987,72746
+TulipaEnergy/TulipaEnergyModel.jl#1653,2,Claude Code,claude-fable-5-2,high,stock,yes,6.98,60.0,yes,7588041,7404647,64140
 tv-labs/lua#285,1,Claude Code,claude-fable-5-2,high,bitless,yes,5.81,16.8,no,5065137,4909179,58354
 tv-labs/lua#285,1,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,8.01,27.3,no,8293555,8095973,80670
+tv-labs/lua#285,1,Claude Code,claude-fable-5-2,high,stock,yes,7.36,25.7,no,7192089,7019129,79632
 tv-labs/lua#285,2,Claude Code,claude-fable-5-2,high,bitless,yes,6.02,20.7,no,5461776,5301022,59606
 tv-labs/lua#285,2,Claude Code,claude-fable-5-2,high,bitless --no-ctx,yes,6.23,24.8,no,6744728,6582671,58154
+tv-labs/lua#285,2,Claude Code,claude-fable-5-2,high,stock,yes,5.02,13.8,no,4708775,4574526,48922

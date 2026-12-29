@@ -6,11 +6,10 @@ usage: wrapper.py run --vendor <claude|codex|agy> --session LABEL [--dir DIR] (T
        wrapper.py send --session LABEL TEXT   a message to that run: into its work, or as its next turn once it ended
        wrapper.py resume --session LABEL      resume a run that stopped on a usage limit (exit 3)
 Every message, the task included, is a file in the run's inbox/ until the model has read it. While the CLI works, one
-goes in through the CLI's own input (a vendor without one is stopped and resumed): a command still running returns
-early and goes on in its own shell, a thought or reply in progress is dropped. The run is over when the model has
-replied and no message, returned command or started run is left; one that ends later wakes the model with its result. A
-message that a stop or a failure left unread goes with the label's next one. An overload of the machine by the run's own
-processes reaches the model like a message.
+goes in through the CLI's own input: a command still running returns early and goes on in its own shell, a thought or
+reply in progress is dropped. The run is over when the model has replied and no message, returned command or started run
+is left; one that ends later wakes the model with its result. A message that a stop or a failure left unread goes with
+the label's next one. An overload of the machine by the run's own processes reaches the model like a message.
 Everything about the vendor's CLI is in vendors/<vendor>.py. Unless --no-ctx the model edits its own context: `ctx`
 writes it to a file, and after `ctx restart` the bash server holds back the result of the command then running, the
 wrapper stops the CLI and starts a new session of the same vendor whose first message is the edited file followed by
@@ -748,6 +747,14 @@ def waiting():
     return found
 
 
+def batch():
+    """The messages for the CLI's next one: those that fit in it together."""
+    files = waiting()
+    while len(files) > 1 and too_long(text_of(files)):
+        files.pop()
+    return files
+
+
 def watch():
     """Look at the machine while the run goes on, and raise the alarm once for each overload by the run's processes."""
     global alarm
@@ -869,7 +876,7 @@ def deliver():
     """Give the working CLI the messages that came in and the alarm, and see that it reads them soon: a running command returns early,
     and a thought or reply in progress is interrupted."""
     global hurried
-    fresh, warning, now = waiting(), pending(), time.time()
+    fresh, warning, now = batch(), pending(), time.time()
     news = fresh or warning
     # The message that started the turn is read first.
     if any(not m["late"] for m in sent.values()):
@@ -899,10 +906,10 @@ def send(message):
         pass
 
 
-def open_cli(resume, message):
+def open_cli(resume):
     global proc, lines, live, errors
     errors = os.path.join(run_dir, "err-%d.txt" % (n_run - 1))
-    argv, env = vendor.command(run_facts, message, resume)
+    argv, env = vendor.command(run_facts, resume)
     proc = subprocess.Popen(argv, cwd=run_dir if getattr(vendor, "OWN_FOLDER", False) else workdir, env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=open(errors, "w"), start_new_session=True)
@@ -930,7 +937,7 @@ def turn(resume, message, files=()):
         if vendor.ASSIGNS_SESSION and not resume:
             # One that a CLI named and never saved is none.
             sid = run_facts.sid = None
-        open_cli(resume, message)
+        open_cli(resume)
     sent[mid] = {"files": files, "late": 0, "alarm": None}
     live.begin(message, mid)
     line, ended = "", False
@@ -952,7 +959,10 @@ def turn(resume, message, files=()):
         long = len(line or "") > LONG_LINE and any(kind == "result" for kind, *_ in said)
         if line and not long and not live.partial(event):
             out.write(line)
-            out.flush()
+        if ("cut",) in said:
+            # For result(): what the CLI said until here is not the turn's end.
+            out.write(b'{"cut": true}\n')
+        out.flush()
         return any([take(*each) for each in said]) or bool(line == "" and over and time.time() - over > 10)
 
     try:
@@ -1106,9 +1116,7 @@ def more():
     the results of the returned commands and started runs that ended since it last looked. Waits while one is going;
     None when nothing is left."""
     while True:
-        files = waiting()
-        while len(files) > 1 and too_long(text_of(files)):
-            files.pop()
+        files = batch()
         if files:
             return text_of(files), files
         warning = pending()

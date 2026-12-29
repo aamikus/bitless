@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The Antigravity CLI (agy) as a bitless vendor: `agy acp`, the interface it has for editors, and its agent file, its
 output, and its per-call transcript, which is only ever read, like all of its conversation store."""
+import contextlib
 import glob
 import hashlib
 import json
@@ -45,16 +46,20 @@ CONTEXT = {"own": ("~/.gemini/AGENTS.md", "~/.gemini/GEMINI.md")}
 RESULT_BYTES = 9888
 # Room under that cut for what the bash server adds to the shell's output: the status line and the footer.
 RESULT_RESERVE = 400
-# It gives up on a tool call after 3 minutes, and `agy acp` takes no other time.
-CALL_S = 170
+# It gives up on a tool call after 3 minutes, and `agy acp` takes no other time. The rest is for the pictures.
+CALL_S = 150
 SHELL_ENV = {"FH_MAX_BYTES": str(RESULT_BYTES - RESULT_RESERVE), "FH_MAX_CALL_S": str(CALL_S)}
 # agy saves a picture over 10 KB in a tool result to a file, which the model has no tool to open; in a message it takes
 # any. So a result's pictures go in a message of their own, which reaches the model with the result.
 PICTURES = "[bitless] The pictures of the command above:"
 # How long a result waits for agy to take that message.
 PICTURES_S = 20
+# How long a step has to end after a cancel. agy can overlook one that comes at the start of a step.
+CANCEL_S = 1
 # How agy words a model call that failed, as a message of its own; its transcript has no such step.
 FAILED = re.compile(r"\n\u26a0 (.+)\n", re.S)
+# What the file with the pictures is renamed to once they are on their way to agy, and when agy refused them.
+TAKEN, REFUSED = ".taken", ".refused"
 # Without it the model has to look the tool up first, through tools of agy's that the agent removes.
 TOOL_META = {"antigravity/alwaysLoad": True}
 LIMIT = re.compile(r"usage limit|exhausted your quota|quota (?:exceeded|exhausted|reached)|RESOURCE_EXHAUSTED", re.I)
@@ -162,7 +167,7 @@ def setup(run):
     write_agent(run.run_dir, agent_name(run), "One-tool coding agent of a bitless run.", run.prompt)
 
 
-def command(run, message, resume):
+def command(run, resume):
     """argv and env of `agy acp`; the conversation and the messages go through Live."""
     return ["agy", "acp", "--agent", agent_name(run), "--add-dir", run.run_dir,
             "--include-default-customizations=false"], passed()
@@ -182,15 +187,17 @@ class Live:
         self.pictures = os.path.join(run.run_dir, "pictures.json")
         # The message that starts the turn, and whether the conversation is open for it.
         self.first, self.ready = None, False
-        # What takes the answer to each request; the prompts without an answer, oldest first, with their messages' ids; the
+        # What takes the answer to each request; the prompts without an answer, oldest first, with their messages; the
         # last one that was answered while a later one went on.
         self.asked, self.after, self.open_prompts, self.passed = 0, {}, {}, None
         # Messages agy was not given yet; the ids of those it was given and has not saved; how many it has saved.
         self.waiting, self.unsaved, self.saved = [], [], 0
-        # The commands that run; the id of the message whose text comes in; whether the step in progress is being dropped.
-        self.calls, self.message, self.dropping = set(), None, False
-        if os.path.exists(self.pictures):
-            os.remove(self.pictures)
+        # The commands that run; the id of the message whose text comes in; when the step in progress was cancelled; whether
+        # the person stopped it; whether agy refused a message, and gets none before the prompt in progress has its answer.
+        self.calls, self.message, self.cancelled, self.stopped, self.refused = set(), None, 0, False, False
+        # Whether the last thing agy said is that a model call failed.
+        self.failed = False
+        self.leave_pictures()
         self.ask("initialize", self.open, protocolVersion=1, clientCapabilities={})
 
     def ask(self, method, then, **params):
@@ -225,14 +232,14 @@ class Live:
         return self.begin(*self.first) if self.first else []
 
     def begin(self, text, mid):
-        self.first = text, mid
+        self.first, self.stopped = (text, mid), False
         if self.ready:
             self.prompt(blocks(text), mid)
         return []
 
     def prompt(self, content, mid):
-        self.open_prompts[self.asked + 1] = mid
-        self.unsaved.append(mid)
+        self.open_prompts[self.asked + 1] = mid, content
+        self.unsaved += [mid] * bool(mid)
         self.ask("session/prompt", None, sessionId=self.sid, prompt=content)
 
     def say(self, text, mid):
@@ -241,19 +248,36 @@ class Live:
 
     def go_on(self):
         """Give agy what waits for it: at the end of a turn, or while a command runs. It takes one such message at a time."""
-        if not self.waiting:
+        ending = time.time() - self.cancelled < CANCEL_S
+        if self.stopped:
             return
-        if not self.open_prompts or self.calls and len(self.open_prompts) == 1 and not self.dropping:
+        if self.calls and len(self.open_prompts) == 1 and not ending:
+            pictures = self.take_pictures()
+            if pictures or self.waiting and not self.refused:
+                self.prompt(*(pictures, None) if pictures else self.waiting.pop(0))
+        elif self.waiting and not self.open_prompts:
             self.prompt(*self.waiting.pop(0))
-        elif not self.calls and not self.dropping:
+        elif self.waiting and not self.calls and not self.unsaved and not ending:
             self.cancel()
 
+    def take_pictures(self):
+        """The message with the pictures of a result that waits for it. The bash server may give up on them at any time."""
+        with contextlib.suppress(FileNotFoundError):
+            os.rename(self.pictures, self.pictures + TAKEN)
+            with open(self.pictures + TAKEN) as f:
+                return blocks(PICTURES) + json.load(f)
+
+    def leave_pictures(self):
+        for end in ("", TAKEN, REFUSED):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.pictures + end)
+
     def cancel(self):
-        self.dropping = True
+        self.cancelled = time.time()
         self.write(method="session/cancel", params={"sessionId": self.sid})
 
     def interrupt(self):
-        self.first, self.waiting = None, []
+        self.first, self.waiting, self.stopped = None, [], True
         if self.sid:
             self.cancel()
 
@@ -267,9 +291,9 @@ class Live:
 
     def read(self, e):
         """What one line of output says, in the words of claude.Live.read; without a line, what the transcript has by now.
-        unread is a message agy refused, cut the end of a step that was dropped for a message."""
+        cut is the end of a step that was dropped for a message."""
         method, p = e.get("method"), e.get("params") or {}
-        said = []
+        said = self.look()
         if method == "session/request_permission":
             kind = "allow_once" if (p.get("toolCall") or {}).get("name") == TOOL else "reject_once"
             chosen = next((o["optionId"] for o in p.get("options") or [] if o.get("kind") == kind), None)
@@ -278,57 +302,71 @@ class Live:
         elif method and "id" in e:
             self.write(id=e["id"], error={"code": -32601, "message": "not supported by this client"})
         elif method == "session/update":
-            said = self.update(p.get("update") or {})
+            said += self.update(p.get("update") or {})
         elif e.get("id") in self.open_prompts:
-            said = self.answered(e)
+            said += self.answered(e)
         elif e.get("id") in self.after:
             then = self.after.pop(e["id"])
-            said = [("end", False)] if "error" in e else then(e.get("result") or {})
-        # Read before the turn's end, which would take it for unread.
-        said = self.look() + said
+            said += [("end", False)] if "error" in e else then(e.get("result") or {})
         self.go_on()
         return said
 
     def look(self):
-        """The messages that the transcript has by now: agy says nothing when it takes one. And the pictures of a result
-        that waits for them to be on their way."""
-        if self.calls and os.path.exists(self.pictures) and None not in [mid for _, mid in self.waiting] + self.unsaved:
-            with open(self.pictures) as f:
-                self.waiting.insert(0, (blocks(PICTURES) + json.load(f), None))
+        """The messages that the transcript has by now: agy says nothing when it takes one."""
         if not self.unsaved:
             return []
-        fresh = len(prompts(session_path(None, self.sid))) - self.saved
-        done, self.unsaved = self.unsaved[:fresh], self.unsaved[fresh:]
-        self.saved += len(done)
-        return [("read", mid) for mid in done if mid]
+        steps = prompts(session_path(None, self.sid))[self.saved:]
+        self.saved += len(steps)
+        fresh = sum(not e.get("media") for e in steps)
+        said, self.unsaved = self.unsaved[:fresh], self.unsaved[fresh:]
+        return [("read", mid) for mid in said]
 
     def answered(self, e):
         """agy answers a prompt at the turn's end, or as soon as it has taken the next one."""
-        mid = self.open_prompts.pop(e["id"])
+        mid, content = self.open_prompts.pop(e["id"])
         self.after.pop(e["id"])
-        if None in self.open_prompts.values() and os.path.exists(self.pictures):
-            os.remove(self.pictures)
+        refused = "error" in e and mid in self.unsaved
+        if refused:
+            self.unsaved.remove(mid)
+        # What was cancelled, or refused a message, was the prompt before the one that goes on.
+        self.cancelled = 0
         if self.open_prompts:
             self.passed = e["id"]
-            if "error" in e and mid in self.unsaved:
-                self.unsaved.remove(mid)
-                return [("unread", mid)]
+            if refused:
+                self.waiting.insert(0, (content, mid))
+            elif "error" in e and not mid:
+                with contextlib.suppress(FileNotFoundError):
+                    os.rename(self.pictures + TAKEN, self.pictures + REFUSED)
+            elif None in [m for m, _ in self.open_prompts.values()]:
+                # The result may follow them.
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(self.pictures + TAKEN)
+            self.refused = self.refused or refused
             return []
-        self.dropping, stopped = False, (e.get("result") or {}).get("stopReason") == "cancelled"
-        self.calls.clear()
-        # go_on() gives it what waits.
-        return [("cut",)] if self.waiting else [("end", stopped)]
+        self.refused = False
+        dropped, self.calls = self.calls, set()
+        self.leave_pictures()
+        failed, self.failed = self.failed or "error" in e, False
+        if self.waiting and not failed and not self.stopped:
+            # go_on() gives it what waits.
+            return [("result", call, "") for call in dropped] + [("cut",)]
+        # The wrapper still has those that a failure or a stop leaves, in their order.
+        self.waiting = []
+        return [("end", (e.get("result") or {}).get("stopReason") == "cancelled")]
 
     def update(self, u):
         kind, text = u.get("sessionUpdate"), (u.get("content") or {}).get("text") if isinstance(u.get("content"), dict) else None
         if kind in ("agent_message_chunk", "agent_thought_chunk") and text:
-            new, self.message = self.message != u.get("messageId"), u.get("messageId")
+            mid = "%s-%s" % (self.sid, u.get("messageId"))
+            if kind == "agent_thought_chunk":
+                return [("thought", mid, text)]
+            new, self.message = self.message != mid, mid
             # The driver tells a failure itself, from result().
-            if kind == "agent_message_chunk" and not (new and FAILED.fullmatch(text)):
-                return [("text", "%s-%s" % (self.sid, self.message), text)]
-            return [("thought", "%s-%s" % (self.sid, self.message), text)] if "thought" in kind else []
+            self.failed = bool(new and FAILED.fullmatch(text))
+            return [] if self.failed else [("text", mid, text)]
         if kind == "tool_call" and u.get("name") == TOOL:
             self.calls.add(u["toolCallId"])
+            self.failed = False
             return [("call", u["toolCallId"], u.get("rawInput") or {})]
         if kind == "tool_call_update" and u.get("status") in ("completed", "failed") and u.get("toolCallId") in self.calls:
             self.calls.discard(u["toolCallId"])
@@ -344,20 +382,26 @@ def blocks(text):
     return [{"type": "text", "text": " " + text if text.startswith("/") else text}]
 
 
-def hand_over(pictures):
+def hand_over(pictures, called, dropped):
     """Have the wrapper send the pictures of a command's result as a message, before the bash server gives agy the result:
-    the model then gets both at once. What the result is to say when that failed."""
+    the model then gets both at once. What the result is to say when that failed. agy made the call at `called`, and
+    `dropped` tells whether it gave up on it."""
     path = os.environ["FH_PICTURES"]
     with open(path + ".tmp", "w") as f:
         json.dump(pictures, f)
-    os.replace(path + ".tmp", path)
-    until = time.time() + PICTURES_S
-    while os.path.exists(path):
-        if time.time() > until:
-            os.remove(path)
-            return "\n[the pictures did not reach you]"
+    os.rename(path + ".tmp", path)
+    until = min(time.time() + PICTURES_S, called + CALL_S + PICTURES_S + 5)
+    # In this order: the wrapper renames the first to the second when it takes them.
+    while os.path.exists(path) or os.path.exists(path + TAKEN):
+        if time.time() > until or dropped():
+            break
         time.sleep(0.02)
-    return ""
+    lost = False
+    for end in ("", TAKEN, REFUSED):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path + end)
+            lost = True
+    return "\n[if the pictures do not follow, they were lost: run view again]" if lost else ""
 
 
 def ask(prompt, model):
@@ -431,17 +475,19 @@ def plan_reset(model=None):
 
 def result(out, session=None, model=None):
     """One turn's output: whether the turn ended, the reply, a failure, a usage limit and its reset time, and the
-    conversation id. agy ends a turn whose model call failed like any other, with the failure as its last message."""
+    conversation id. agy ends a turn whose model call failed like any other, with the failure as its last message; its
+    transcript has a step for each message of the model's, and none for that one."""
     last = said = message = sid = None
     calls = 0
     for e in ctx.jsonl(out):
         p = e.get("params") or {}
         u, answer = p.get("update") or {}, e.get("result") or {}
         sid = p.get("sessionId") or answer.get("sessionId") or sid
-        if "method" not in e and ("error" in e or "stopReason" in answer):
+        if e.get("cut"):
+            # The turn went on with a message.
+            last = said = None
+        elif "method" not in e and ("error" in e or "stopReason" in answer):
             last = e
-            # What the model wrote before it was stopped is no reply.
-            said = None if answer.get("stopReason") == "cancelled" else said
         elif u.get("sessionUpdate") == "agent_message_chunk":
             text = (u.get("content") or {}).get("text") or ""
             said = said + text if said and message == u.get("messageId") else text
@@ -452,7 +498,10 @@ def result(out, session=None, model=None):
         return {"ended": False, "reply": None, "error": None, "limit": False, "reset_at": None, "session": sid,
                 "turns": calls, "stop": None}
     stop, failed = (last.get("result") or {}).get("stopReason"), FAILED.fullmatch(said or "")
-    failed = failed.group(1).strip() if failed else None
+    wrote = {"step-%s" % s.get("step_index") for s in ctx.jsonl(session) if s.get("type") == "PLANNER_RESPONSE"} if failed else ()
+    failed = failed.group(1).strip() if failed and message not in wrote else None
+    # What the model wrote before it was stopped is no reply.
+    said = None if stop == "cancelled" else said
     if "error" in last:
         failed = (last["error"] or {}).get("message") or "agy failed"
     elif not failed and stop != "cancelled" and not (said or "").strip():
@@ -513,7 +562,7 @@ def message(e):
 
 def user_turns(session):
     """Persisted user prompts in the transcript, without those that only bring a result's pictures."""
-    return sum(message(e) != PICTURES for e in prompts(session))
+    return sum(not e.get("media") for e in prompts(session))
 
 
 def cost(outs, sessions):
@@ -537,9 +586,9 @@ def rows(path):
     for e in steps[cut:]:
         t, rid, content = e.get("type"), "s%s" % e.get("step_index"), e.get("content") or ""
         if t == "USER_INPUT":
-            seen = next((r for r in reversed(out) if r["role"] == "tool_result"), None) if message(e) == PICTURES else None
+            seen = next((r for r in reversed(out) if r["role"] == "tool_result"), None) if e.get("media") else None
             if seen:
-                images = [{"type": "image"}] * len(e.get("media") or [])
+                images = [{"type": "image"}] * len(e["media"])
                 seen["content"] = ctx.flat([{"type": "text", "text": seen["content"]}] + images)
             else:
                 out.append({"id": rid, "role": "user", "content": message(e)})

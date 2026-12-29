@@ -1102,7 +1102,7 @@ def client(tmp):
                 "command": SLOW[len("run "):], "description": "Did a step", "cwd": work},
                    "acp (%s): a command is not named by what the model says it does" % vendor, step)
             with open(os.path.join(folder, "argv-0")) as f:
-                expect(own and (vendor != "agy" or "--model" not in json.load(f)),
+                expect(own and "--model" not in (json.load(f) if vendor == "agy" else ()) and not os.path.exists(os.path.join(folder, "model-0")),
                        "acp (%s): its own pick of model has no value a client can store, or is passed on as a name" % vendor)
             expect("CLIENT-RULE" in saved["settings"]["instructions"] and "system_instructions" not in str(heard(folder))
                    and '"s"' in open(os.path.join(run_dir, "mcp.json")).read(),
@@ -1118,10 +1118,9 @@ def client(tmp):
             expect(empty.get("code") == -32602, "acp (%s): a prompt without text goes to the model" % vendor, empty)
             asked = c.say(sid, SLOW.replace("3", NAP))
             until(lambda: running("^sleep " + NAP))
-            if vendor != "agy":
-                # The command goes on behind a reply.
-                c.say(sid, "aside", method="_session/steering")
-                until(lambda: "aside" in "".join(c.shown("agent_message_chunk")))
+            # The command goes on behind a reply.
+            c.say(sid, "aside", method="_session/steering")
+            until(lambda: "aside" in "".join(c.shown("agent_message_chunk")))
             if vendor == "claude":
                 c.say(sid, "more", method="_session/steering")
                 until(lambda: "more" in "".join(c.shown("agent_message_chunk")))
@@ -1536,6 +1535,52 @@ def guarded(tmp):
         c.end()
 
 
+def left(tmp):
+    """A command whose call has returned can neither attach a picture nor restart the context: the model is told so."""
+    said = subprocess.run(PY + ["-c", "import sys; sys.path.insert(0, %r); import shelld; print(shelld.MAX_CALL_S)" % SRC],
+                          env=dict(os.environ, **checks.agy.SHELL_ENV), capture_output=True, text=True).stdout
+    expect(float(said) == checks.agy.CALL_S, "shell: agy's longest call is not the shell's", said)
+    for vendor in ("claude", "agy"):
+        with home(tmp, vendor, vendor + "-left") as (folder, work, label, env):
+            open(os.path.join(work, "a.png"), "wb").write(checks.png(5, 3, b"\0" * 45))
+            start, out = starter(label, env), os.path.join(RUNS, label, "cmd", "1.out")
+            run = start("run echo on; sleep 3; view a.png; ctx; echo '{\"role\": \"user\", \"content\": \"x\"}' >> $CTX_DIR/context.jsonl; "
+                        "ctx restart", work, "--vendor", vendor, "--no-context")
+            until(lambda: os.path.exists(out) and "on" in open(out).read())
+            start("run sleep 4").communicate(timeout=30)
+            said = run.communicate(timeout=60)[0]
+            told, images = open(out).read(), open(os.path.join(folder, "images")).read()
+            expect("nothing was attached" in told and "attached /" not in told and "ctx: not restarting" in told
+                   and not images.replace("[]", "") and "restart 1" not in said and not os.path.exists(os.path.join(RUNS, label, "ctx", "restart")),
+                   "left (%s): a command whose call returned attaches a picture to another one, or restarts" % vendor, told, images, said)
+    # The CLI goes in the step after one that a message cut.
+    with home(tmp, "agy", "agy-cut") as (folder, work, label, env):
+        start = starter(label, env)
+        run = start("think", work, "--vendor", "agy", "--no-context")
+        until(lambda: heard(folder) == ["think"])
+        start("break").communicate(timeout=30)
+        said = run.communicate(timeout=30)[0]
+        expect(run.returncode == 1 and "ended without a reply (exit code 1)" in said, "left: a CLI that dies after a dropped step ends "
+               "the run well", run.returncode, said)
+        # A usage limit while a message waits ends the run, and the message is kept.
+        run = start("spend")
+        until(lambda: heard(folder)[-1] == "spend")
+        spawn.post(os.path.join(RUNS, label, "inbox"), "next")
+        said = run.communicate(timeout=30)[0]
+        limited = run.returncode, os.path.exists(os.path.join(RUNS, label, "limit.json")), len(heard(folder))
+        expect(limited[:2] == (3, True), "left: a usage limit is lost for a message that waits", limited, said[-600:])
+        subprocess.run(PY + [os.path.join(SRC, "wrapper.py"), "resume", "--skip-version-check", "--session", label],
+                       env=env, capture_output=True, text=True, timeout=30)
+        # Two that are too long together come while a command runs.
+        run, slow = start(SLOW), os.path.join(RUNS, label, "cmd", "1.out")
+        until(lambda: os.path.exists(slow) and "begin" in open(slow).read())
+        for letter in "ab":
+            spawn.post(os.path.join(RUNS, label, "inbox"), letter * 100000)
+        said = run.communicate(timeout=60)[0]
+        got = [(m[0], len(m)) for m in heard(folder) if len(m) > 9999]
+        expect(got == [("a", 100000), ("b", 100000)], "message (agy): two that are too long together reach a working model as one", got, said[-300:])
+
+
 def patience(tmp):
     """A shell whose vendor gives up on long calls returns a running command in time, and one with a shorter timeout ends."""
     folder = os.path.join(os.path.realpath(tmp), "sh")
@@ -1549,9 +1594,13 @@ def patience(tmp):
                "shell: a call that its vendor would give up on does not return before", got, time.time() - t0)
         got = shelld.request(folder, {"command": "sleep 9", "timeout": 1}, 30)
         expect("after 1s timeout" in got["status"], "shell: a timeout shorter than the longest call does not end its command", got)
-        until(lambda: shelld.request(folder, {"jobs": True}, 30)["ended"], 5)
-        got = open(os.path.join(folder, "cmd", "1.out")).read() if os.path.exists(os.path.join(folder, "cmd", "1.out")) else None
-        expect(got in (None, "a\nb\n"), "shell: a command whose call returned early does not go on to its end", got)
+        ended = []
+        until(lambda: ended.extend(shelld.request(folder, {"jobs": True}, 30)["ended"]) or ended, 5)
+        expect([(j["seq"], j["output"]) for j in ended] == [(1, "a\nb\n")], "shell: a command whose call returned early does not go on "
+               "to its end, or that is not told", ended)
+        t0, got = time.time(), shelld.request(folder, {"command": "sleep 3", "timeout": 30, "called": time.time() - 9}, 30)
+        expect(got["status"].startswith("still running") and time.time() - t0 < 1.4, "shell: a call that had to wait for another "
+               "does not count that", got, time.time() - t0)
     finally:
         shelld.stop(folder)
         daemon.wait(10)

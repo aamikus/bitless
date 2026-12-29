@@ -87,6 +87,12 @@ class Bash:
             lines.append("export " + " ".join(exports))
         if saved:
             lines.append(". %s 2>/dev/null" % q(saved))
+        # A file by this name says that the shell was left to a command whose call has returned: no result of its goes to the
+        # model any more. After the saved variables, which hold the one of the shell before.
+        self.gone = os.path.join(state, "left-%d" % pid)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(self.gone)
+        lines.append("export FH_LEFT=%s" % q(self.gone))
         self.send_lines(os.path.join(state, "start-%s" % os.urandom(4).hex()), "\n".join(lines))
 
     def drain(self):
@@ -208,7 +214,7 @@ class Shell:
         self.last = time.time()
         self.bash = Bash(workdir, state)
 
-    def run(self, command, timeout):
+    def run(self, command, timeout, called):
         with self.lock:
             if self.cancel.is_set():
                 # One that the model asked for beside the command that was stopped.
@@ -239,11 +245,14 @@ class Shell:
                                  "{ . %s ; } >| %s 2>&1 < /dev/null; "
                                  "for fh_status in \"$?\"; do builtin echo \"$fh_status\" || /bin/echo \"$fh_status\"; done >| %s"
                                  % (q(saved), q(base + ".sh"), q(out), q(rc)))
-            status = self.bash.wait(mark, held, start + timeout, lambda: self.cancel.is_set() or time.time() - start > (
-                DETACH_AFTER_S if self.detach.is_set() else MAX_CALL_S))
+            # Counted from the call: one made beside another waits for that one's command first.
+            most = max(called + MAX_CALL_S, start + DETACH_AFTER_S)
+            status = self.bash.wait(mark, held, start + timeout, lambda: self.cancel.is_set() or time.time() > (
+                start + DETACH_AFTER_S if self.detach.is_set() else most))
             status = status and status.replace(EXITED, EXITED + "; a new one starts with the next call")
-            asked = self.detach.is_set() or time.time() - start > MAX_CALL_S
-            if status is None and asked and not self.cancel.is_set() and time.time() < start + timeout:
+            if status is None and (self.detach.is_set() or time.time() > most) and not self.cancel.is_set() \
+                    and time.time() < start + timeout:
+                open(self.bash.gone, "w").close()
                 job = {"seq": self.seq, "path": out, "held": held, "status": None, "bash": self.bash, "cancel": threading.Event()}
                 self.jobs.append(job)
                 self.left = [b for b in self.left if b.alive()] + [self.bash]
@@ -405,7 +414,7 @@ def serve(state, workdir):
                 reply = {"ended": [{"seq": j["seq"], "status": j["status"], "output": read_output(j["path"])}
                                    for j in shell.ended()], "running": [j["seq"] for j in shell.jobs]}
             else:
-                reply = shell.run(req["command"], req.get("timeout", 120))
+                reply = shell.run(req["command"], req.get("timeout", 120), req.get("called", time.time()))
             # Who asked may have stopped waiting.
             with contextlib.suppress(OSError):
                 self.wfile.write((json.dumps(reply) + "\n").encode())

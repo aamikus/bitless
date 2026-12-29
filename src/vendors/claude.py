@@ -227,7 +227,7 @@ def choices():
                                  if not m.get("overflow") and m["value"] != "default"])
 
 
-def command(run, message, resume):
+def command(run, resume):
     """argv and env of `claude -p` for the run's session: a new one, or a resume of it; the messages go through Live."""
     settings = os.path.join(run.run_dir, "settings.json")
     env = {k: os.environ[k] for k in ("HOME", "PATH", "USER", "CLAUDE_CONFIG_DIR") if k in os.environ}

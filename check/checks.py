@@ -104,7 +104,7 @@ def offline():
                      commands, slow_claude, signin, mcp_signins, signin_refusals, keychain,
                      linux_machine, overloaded, linux_pictures, picture_refusals, context_command, mcp_tools,
                      mcp_configs, unlucky, acp_races, signin_file, tidied, fitted, pictures, no_tool, usage_limits,
-                     costs, retries, plans, editing, stopped_early, driver, live.shell, live.patience, live.typed, live.killed, live.stalled,
+                     costs, retries, plans, editing, stopped_early, driver, live.shell, live.patience, live.left, live.typed, live.killed, live.stalled,
                      live.overload, live.memory, live.resumed, live.careless, live.seen, live.talk, live.first, live.client, live.forked, live.shared, live.kept,
                      live.followed, live.guarded, live.capped, live.gate, live.nested):
             found += tried(part)
@@ -136,7 +136,7 @@ def signin(tmp):
     with_ssh = dict(os.environ, SSH_CONNECTION="a", SSH_CLIENT="b", FH_STRAY="c")
     real, agy.os.environ = agy.os.environ, with_ssh
     try:
-        env = agy.command(run, "x", False)[1]
+        env = agy.command(run, False)[1]
     finally:
         agy.os.environ = real
     expect(env.get("SSH_CONNECTION") == "a" and env.get("SSH_CLIENT") == "b" and "FH_STRAY" not in env,
@@ -1140,6 +1140,14 @@ def shell_tool(tmp):
               for n, t in enumerate((0, 86401, True, "5"), 7)]
     # The shell that is gone is waited for; a clock that jumps ends the wait at once.
     late = "import sys, time; sys.path.insert(0, %r); import bash_server; bash_server.SHELL_WAIT_S = 0.3; bash_server.main()" % SRC
+    # One that the CLI gave up on is not run: before it began, and while it waits for a shell. A line can be any JSON.
+    given = [{"id": n, "method": "tools/call", "params": {"name": "bash", "arguments": {"command": "true"}}} for n in (1, 2, 3)] + [
+        [], {"method": "notifications/cancelled", "params": {"requestId": 1}}, {"method": "notifications/cancelled", "params": {"requestId": 2}}]
+    said = subprocess.run([state.PYTHON, "-c", late], input=jsonl(given), capture_output=True, text=True, cwd=tmp, env=dict(
+        os.environ, FH_VENDOR="claude", FH_SHELL_DIR=os.path.join(tmp, "no-shell"))).stdout
+    said = {m["id"]: m["result"]["content"][0]["text"] for m in map(json.loads, said.splitlines())}
+    expect(2 not in said and "the call was dropped" in said.get(1, "the call was dropped") and "is gone" in said[3],
+           "shell tool: a call that was dropped is run", said)
     p = subprocess.run([state.PYTHON, "-c", late], capture_output=True, text=True, env=env, cwd=tmp,
                        input="\n\nnot json\n" + "\n".join(map(json.dumps, asked + [
                            dict(call, id=11, params={"name": "bash", "arguments": {"command": "echo x"}}),
@@ -1346,12 +1354,31 @@ b.ctx.live = lambda *a: 1 / 0
 said.append(b.footer(3, 40))
 b.ctx.PAUSED = b.__file__
 said.append(b.handle({"method": "tools/call", "params": {"name": "bash", "arguments": {"command": "touch ran"}}}) is b.HOLD)
+# A dropped call restarts nothing, and its pictures go nowhere.
+b.ctx.PAUSED, b.ctx.RESTART, b.VIEW_QUEUE = "paused-1", "restart-1", "queue-1"
+
+
+def run(*a):
+    open("restart-1", "w").close()
+    open("queue-1", "w").write("image/png\\tx\\n")
+    return 1, "out"
+
+
+b.run_bash = run
+for dropped in ((), {7}):
+    b.dropped = dropped
+    got = b.handle({"id": 7, "method": "tools/call", "params": {"name": "bash", "arguments": {"command": "x"}}})
+    said.append([got is b.HOLD, b.os.path.exists("paused-1"), b.os.path.exists("restart-1"), len(got["content"]) if got is not b.HOLD else 0])
+    for f in ("paused-1", "restart-1"):
+        b.os.path.exists(f) and b.os.remove(f)
 print(json.dumps(said))
 """ % SRC
     p = subprocess.run([state.PYTHON, "-c", script], capture_output=True, text=True, cwd=tmp, env=dict(
         os.environ, FH_VENDOR="claude", FH_SHELL_DIR=tmp, FH_TRANSCRIPT=session_file, FH_CTX=""))
     got = json.loads(p.stdout or "[]")
-    expect(len(got) == 3 and got[0].startswith("[bitless] call 3 | context 1.0K") and "over 2K: ?" in got[1] and got[2]
+    expect(got[3:] == [[True, True, True, 0], [False, False, False, 1]], "shell tool: a dropped call restarts the conversation, or gives "
+           "its picture to another one", got[3:], p.stderr[-500:])
+    expect(got[0].startswith("[bitless] call 3 | context 1.0K") and "over 2K: ?" in got[1] and got[2]
            and not os.path.exists(os.path.join(tmp, "ran")), "shell tool: its status line, and a call during a restart", got, p.stderr[-500:])
     # A sub-run that ends before it reads its settings, and an answer whose file somebody made first.
     queue, run_dir = os.path.join(tmp, "queue.d"), os.path.join(tmp, "run")
@@ -1746,9 +1773,9 @@ def claude_launch(tmp):
         "CLAUDE_MDS", "AUTO_MEMORY", "FEATURE_FLAGS", "ATTACHMENTS", "GIT_INSTRUCTIONS")}, CLAUDE_CODE_AUTO_COMPACT_WINDOW="1000000")
     outer = dict({name: "0" for name in switches}, DISABLE_AUTO_COMPACT="1", CLAUDE_CODE_OTHER="kept", SECRET="s")
     with unittest.mock.patch.dict(os.environ, outer):
-        argv, env = claude.command(run, "x", False)
+        argv, env = claude.command(run, False)
         run.fork = "other"
-        starts = [argv[-2:], claude.command(run, "x", False)[0][-5:], claude.command(run, "x", True)[0][-2:]]
+        starts = [argv[-2:], claude.command(run, False)[0][-5:], claude.command(run, True)[0][-2:]]
     expect({k: env.get(k) for k in switches} == switches and env["CLAUDE_CODE_OTHER"] == "kept"
            and not {"DISABLE_AUTO_COMPACT", "SECRET"} & set(env), "claude launch: its caller's switches win, or leak", env)
     expect(argv[argv.index("--tools") + 1] == "" and argv[argv.index("--system-prompt") + 1] == "P"
@@ -1793,7 +1820,7 @@ def codex_launch(tmp):
                and all(m["base_instructions"] == run.prompt and m["tool_mode"] == "direct" for m in catalog),
                "codex launch: the run's prompt does not replace each model's own", catalog)
         with unittest.mock.patch.dict(os.environ, SECRET="s"):
-            argv, env = codex.command(run, "x", False)
+            argv, env = codex.command(run, False)
         for part in ("model_instructions_file=" + json.dumps(tmp + "/prompt.md"),
                      "model_catalog_json=" + json.dumps(tmp + "/model-catalog.json")):
             expect(part in argv, "codex launch: it does not get " + part, argv)
@@ -1844,7 +1871,7 @@ def agy_launch(tmp):
            and name != agy.agent_name(types.SimpleNamespace(run_dir=tmp + "2")),
            "agy launch: its agent is not the run's prompt and shell alone", name, agent)
     with unittest.mock.patch.dict(os.environ, SECRET="s"):
-        argv, env = agy.command(run, "x", False)
+        argv, env = agy.command(run, False)
     expect(argv[:2] == ["agy", "acp"] and argv[argv.index("--agent") + 1] == name and argv[argv.index("--add-dir") + 1] == tmp
            and "SECRET" not in env, "agy launch: it is started with", argv, env)
     for resume, fork, model, effort, asked in (
@@ -1874,7 +1901,8 @@ class AgyTalk:
             self.answer(sessionId=fork or SID, models={"currentModelId": "gemini-4-neon-high"})
 
     def hear(self, e):
-        with unittest.mock.patch.object(agy, "prompts", return_value=[None] * len(self.saved)):
+        steps = [{"content": "a message", "media": [{}] * (x == "pictures")} for x in self.saved]
+        with unittest.mock.patch.object(agy, "prompts", return_value=steps):
             return self.live.read(e)
 
     def answer(self, message=None, **result):
@@ -1906,6 +1934,7 @@ def agy_talk(tmp):
     for kind, more, want in (
             ("agent_message_chunk", dict(messageId="step-1", content={"type": "text", "text": "hi"}), [("text", SID + "-step-1", "hi")]),
             ("agent_thought_chunk", dict(messageId="step-2", content={"type": "text", "text": "hm"}), [("thought", SID + "-step-2", "hm")]),
+            ("agent_thought_chunk", dict(messageId="step-3", content={"type": "text", "text": "hm"}), [("thought", SID + "-step-3", "hm")]),
             ("agent_message_chunk", dict(messageId="step-3", content={"type": "text", "text": "\n\u26a0 broke\n"}), []),
             ("agent_message_chunk", dict(messageId="step-3", content={"type": "text", "text": "\n\u26a0 x\n"}),
              [("text", SID + "-step-3", "\n\u26a0 x\n")]),
@@ -1935,30 +1964,69 @@ def agy_talk(tmp):
     expect(talk.answer(first, stopReason="end_turn") == [] and talk.live.partial({"id": first["id"], "result": {}}) and talk.news() == ["two"], "agy talk: the second message is not sent "
            "once agy has the first, or the turn ends there")
     two, = talk.prompts
-    expect(talk.answer(two, error={"message": "no"}) == [("unread", "m2")], "agy talk: a refused message counts as given")
+    talk.live.say("three", "m3")
+    expect(talk.answer(two, error={"message": "no"}) == [] and not talk.news(), "agy talk: after a refused message, it or a later one "
+           "is sent before the prompt in progress has ended")
     talk.saved.append(1)
     expect(talk.update("tool_call_update", status="completed", rawOutput="out", toolCallId="c") == [("read", "m1"), ("result", "c", "out")],
            "agy talk: a message is not read with the command's result")
     # While the model thinks, the step is dropped for one.
-    talk.live.say("three", "m3")
+    expect(talk.news() == ["session/cancel"], "agy talk: a message to a thinking model does not drop the step")
     talk.live.say("four", "m4")
-    expect(talk.news() == ["session/cancel"], "agy talk: a message to a thinking model does not drop the step, once")
-    expect(talk.answer(one, stopReason="cancelled") == [("cut",)] and talk.news() == ["three"], "agy talk: the message does not "
-           "follow the dropped step")
+    expect(talk.answer(one, stopReason="cancelled") == [("cut",)] and talk.news() == ["two"], "agy talk: the refused message does not "
+           "come first after the dropped step")
+    two, = talk.prompts
+    # Refused with nothing in progress: the wrapper gives both again, in their order.
+    refused = talk.answer(two, error={"message": "no"})
+    expect(refused == [("end", False)] and not talk.news() and not talk.live.unsaved, "agy talk: a message that is refused at the "
+           "start of a turn counts as given, or a later one goes ahead of it", refused, talk.live.unsaved)
+    talk.live.begin("three", "m3")
+    talk.live.say("four", "m4")
+    expect(talk.news() == ["three"], "agy talk: a step is dropped before agy saved its message, which agy ignores")
     three, = talk.prompts
+    talk.saved.append(1)
+    expect(talk.hear({}) == [("read", "m3")] and talk.news() == ["session/cancel"], "agy talk: a message waits for the reply")
     talk.hear({})
-    expect(talk.news() == ["session/cancel"], "agy talk: the next message waits for the reply")
-    expect(talk.answer(three, stopReason="end_turn") == [("cut",)] and talk.news() == ["four"], "agy talk: a message that met the "
+    late = [talk.news()]
+    with unittest.mock.patch.object(agy, "CANCEL_S", 0):
+        talk.hear({})
+    expect(late + [talk.news()] == [[], ["session/cancel"]], "agy talk: a cancel that agy overlooked is not sent again, or at once")
+    # A call that came as the step was dropped has no other end.
+    talk.update("tool_call", **dict(call, toolCallId="late"))
+    expect(talk.answer(three, stopReason="end_turn") == [("result", "late", ""), ("cut",)] and talk.news() == ["four"], "agy talk: a message that met the "
            "turn's end is lost")
     four, = talk.prompts
-    talk.saved += [1, 1]
-    expect(talk.answer(four, stopReason="end_turn") == [("read", "m3"), ("read", "m4"), ("end", False)]
+    talk.saved.append(1)
+    expect(talk.answer(four, stopReason="end_turn") == [("read", "m4"), ("end", False)]
            and not talk.live.partial({"id": four["id"], "result": {}}), "agy talk: the end")
+    # One that fails after its message was saved ends the turn; the wrapper has the one that waits.
+    talk.live.begin("five", "m5")
+    talk.saved.append(1)
+    talk.hear({})
+    talk.live.say("six", "m6")
+    expect(talk.answer(talk.sent[0], error={"message": "quota"}) == [("end", False)] and talk.news() == ["five", "session/cancel"],
+           "agy talk: a failure is lost for the message that waits")
+    talk.live.begin("seven", "m7")
+    talk.saved.append(1)
+    talk.hear({})
+    talk.live.say("eight", "m8")
+    talk.update("agent_message_chunk", messageId="step-9", content={"type": "text", "text": "\n\u26a0 quota\n"})
+    expect(talk.answer(talk.sent[0], stopReason="end_turn") == [("end", False)] and talk.news() == ["seven", "session/cancel"],
+           "agy talk: a failed model call is lost for the message that waits")
     # A stop, and a failure.
     talk.live.begin("again", "m5")
     talk.live.interrupt()
     expect(talk.news() == ["again", "session/cancel"] and talk.answer(talk.prompts[0], stopReason="cancelled") == [("end", True)],
            "agy talk: a stop")
+    talk.live.begin("again", "m5b")
+    talk.update("tool_call", **call)
+    talk.live.interrupt()
+    open(os.path.join(tmp, "pictures.json"), "w").write("[]")
+    talk.hear({})
+    again = [m for m in talk.sent if m.get("method") == "session/prompt"][0]
+    talk.live.say("late", "m5c")
+    expect(talk.answer(again, stopReason="cancelled") == [("end", True)] and talk.news() == ["again", "session/cancel"]
+           and not os.path.exists(os.path.join(tmp, "pictures.json")), "agy talk: a stop starts another prompt, for pictures or a message")
     talk.live.begin("again", "m6")
     talk.news()
     expect(talk.answer(talk.prompts[0], error={"message": "no"}) == [("end", False)], "agy talk: a refused prompt does not end the turn")
@@ -1980,8 +2048,9 @@ def agy_talk(tmp):
     first, = talk.prompts
     talk.update("tool_call", **call)
     path, told = os.path.join(tmp, "pictures.json"), []
+    no = lambda: False
     with unittest.mock.patch.dict(os.environ, FH_PICTURES=path):
-        waits = threading.Thread(target=lambda: told.append(agy.hand_over([{"type": "image", "data": "x"}])))
+        waits = threading.Thread(target=lambda: told.append(agy.hand_over([{"type": "image", "data": "x"}], time.time(), no)))
         waits.start()
         until = time.time() + 5
         while not os.path.exists(path) and time.time() < until:
@@ -1990,15 +2059,53 @@ def agy_talk(tmp):
         talk.hear({})
         expect(talk.news() == [agy.PICTURES + "[image]"] and waits.is_alive(), "agy pictures: they are not sent, once, or the result "
                "does not wait for them", told)
+        one, = talk.prompts
         talk.saved.append(1)
         talk.answer(first, stopReason="end_turn")
         waits.join(5)
         expect(told == [""] and not os.path.exists(path), "agy pictures: the result waits on, or says", told)
+        # Those of a call made beside it, which agy waits for before it saves any.
+        open(path, "w").write("[]")
+        talk.hear({})
+        expect(talk.news() == [agy.PICTURES], "agy pictures: a second call's wait for the first's to be saved")
+        talk.answer(one, stopReason="end_turn")
+        expect(not os.path.exists(path + agy.TAKEN), "agy pictures: a second call's hold its result")
+        talk.saved.append("pictures")
+        expect(talk.hear({}) == [], "agy pictures: they count as a message")
+        # The others are never saved: a message after them is not taken for them, and still drops a step.
+        talk.live.say(agy.PICTURES, "m9")
+        talk.answer(talk.prompts[0], stopReason="end_turn")
         talk.saved.append(1)
-        expect(talk.hear({}) == [("read", "first")] or not talk.live.unsaved, "agy pictures: they count as a message", talk.live.unsaved)
-        with unittest.mock.patch.object(agy, "PICTURES_S", 0):
-            told = agy.hand_over([])
-        expect("did not reach you" in told and not os.path.exists(path), "agy pictures: those that nobody takes hold the result", told)
+        got = talk.hear({})
+        talk.update("tool_call_update", status="completed", rawOutput="out", toolCallId="c")
+        talk.live.say("next", "m10")
+        expect(talk.news() == [agy.PICTURES, "session/cancel"] and got == [("read", "m9")], "agy pictures: a message after lost ones is "
+               "not told as read, or waits for the reply", got)
+
+        # Given up on by the bash server: in time, before and after the wrapper took them, and for a dropped call.
+        for taken, called, wait, dropped in ((False, 0, 0.2, no), (True, 0, 0.2, no), (False, 0, 20, lambda: True),
+                                             (False, agy.CALL_S + agy.PICTURES_S + 5, 20, no)):
+            t0 = time.time()
+            with unittest.mock.patch.object(agy, "PICTURES_S", wait):
+                threading.Timer(0.1, talk.live.take_pictures).start() if taken else None
+                told = agy.hand_over([], t0 - called, dropped)
+            expect("run view again" in told and time.time() - t0 < 1 and not talk.live.take_pictures()
+                   and not os.path.exists(path + agy.TAKEN), "agy pictures: those that agy does not take hold the result, or are sent "
+                   "after it", taken, called, told)
+        # Refused ones are told so, and the next ones are sent.
+        talk = AgyTalk(tmp)
+        talk.news()
+        talk.update("tool_call", **call)
+        open(path, "w").write("[]")
+        talk.hear({})
+        talk.news()
+        talk.answer(talk.prompts[0], error={"message": "no"})
+        expect(os.path.exists(path + agy.REFUSED) and not talk.news(), "agy pictures: refused ones are not told, or sent again")
+        with unittest.mock.patch.object(agy, "PICTURES_S", 0.1):
+            agy.hand_over([], time.time(), no)
+        open(path, "w").write("[]")
+        talk.hear({})
+        expect(talk.news() == [agy.PICTURES] and not os.path.exists(path + agy.REFUSED), "agy pictures: after refused ones none are sent")
     open(path, "w").close()
     AgyTalk(tmp)
     expect(not os.path.exists(path), "agy pictures: a turn finds those of the one before")
@@ -2341,7 +2448,9 @@ def usage_limits(tmp):
         path = os.path.join(tmp, "out-%d.jsonl" % n)
         open(path, "w").write(jsonl([dict({"method": "session/update", "params": {"sessionId": SID, "update": x}}) if "sessionUpdate" in x
                                      else x for x in lines]))
-        return agy.result(path)
+        return agy.result(path, session)
+
+    session = None
 
     def chunk(text, step="s1"):
         return {"sessionUpdate": "agent_message_chunk", "messageId": step, "content": {"type": "text", "text": text}}
@@ -2366,11 +2475,20 @@ def usage_limits(tmp):
             ([chunk("\n\u26a0 INVALID (code 400): Bad thing.\n"), ended], "INVALID (code 400): Bad thing.", True, "failed"),
             ([chunk("Take care:\n\u26a0 hot\n"), ended], "Take care:\n\u26a0 hot\n", False, "end_turn"),
             ([chunk("a"), called, ended], "agy ended without a reply (end_turn)", True, "failed"),
-            ([chunk("half"), stopped], None, False, "cancelled"), ([chunk("half"), stopped, chunk("new", "s2"), ended], "new", False, "end_turn"),
+            ([chunk("half"), stopped], None, False, "cancelled"), ([chunk("half"), stopped, {"cut": True}, chunk("new", "s2"), ended], "new", False, "end_turn"),
+            ([chunk("old"), ended, {"cut": True}, ended], "agy ended without a reply (end_turn)", True, "failed"),
             ([{"id": 1, "error": {}}], "agy failed", True, "failed"))):
         got = result(n + 2, *lines)
         expect((got["reply"], got["error"], got["stop"], got["limit"], got["ended"]) == (reply, error, stop, False, True),
                "agy result: %s is told as" % lines, got)
+    # A reply that looks like a failure, which the transcript has.
+    session = os.path.join(tmp, "wrote.jsonl")
+    open(session, "w").write(jsonl([{"type": "PLANNER_RESPONSE", "step_index": 3}]))
+    for step, limit in (("step-3", False), ("step-4", True)):
+        got = result(19, chunk("\n\u26a0 usage limit reached\n", step), ended)
+        expect(got["limit"] == got["error"] == limit, "agy result: a reply in the form of a failure, or the reverse", step, got)
+    got = result(18, chunk("old"), ended, {"cut": True}, chunk("half", "s2"))
+    expect(not got["ended"], "agy result: a turn that broke off after a dropped step is told as its end", got)
     got = result(20, {"id": 2, "result": {"sessionId": SID}}, called)
     expect(not got["ended"] and not got["error"] and got["session"] == SID and got["turns"] == 1,
            "agy result: a run stopped before its result is not told as one", got)

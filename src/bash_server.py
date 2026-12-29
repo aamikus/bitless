@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Minimal stdio MCP server exposing one Freehand-style bash tool with a per-call footer."""
+import contextlib
 import importlib
 import json
 import os
+import queue
 import shutil
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,6 +31,8 @@ LIMIT = int(os.environ.get("FH_LIMIT") or 0)
 CTX = os.environ.get("FH_CTX") == "1"
 VIEW_QUEUE = os.environ.get("FH_VIEW_QUEUE")
 SESSION_COPY = os.environ.get("FH_SESSION_COPY")
+# The ids of the calls that the CLI gave up on.
+dropped = set()
 # What handle() returns for a call that gets no reply.
 HOLD = object()
 
@@ -89,7 +94,7 @@ def footer(seq, chars):
     return " | ".join(parts)
 
 
-def run_bash(args):
+def run_bash(args, call, called):
     command = args.get("command")
     if not isinstance(command, str) or not command.strip():
         return None, "bash: command must be a non-empty string; nothing was run"
@@ -98,8 +103,10 @@ def run_bash(args):
         return None, "bash: timeout_s must be between 1 and 86400 seconds; the command was not run"
     until = time.time() + SHELL_WAIT_S
     while True:
+        if call in dropped:
+            return None, "bash: the call was dropped; the command was not run"
         try:
-            reply = shelld.request(SHELL_DIR, {"command": command, "timeout": timeout})
+            reply = shelld.request(SHELL_DIR, {"command": command, "timeout": timeout, "called": called or time.time()})
             return reply["seq"], reply["output"] + "\n[%s]" % reply["status"]
         except (ConnectionRefusedError, FileNotFoundError) as exc:
             # No shell took the command, so it is safe to send again once the wrapper has started a new one.
@@ -125,7 +132,7 @@ def take_images():
     return blocks
 
 
-def handle(request):
+def handle(request, called=None):
     method = request.get("method")
     params = request.get("params") or {}
     if method == "initialize":
@@ -144,9 +151,14 @@ def handle(request):
         if SESSION_COPY and os.path.exists(TRANSCRIPT):
             shutil.copyfile(TRANSCRIPT, SESSION_COPY + ".tmp")
             os.replace(SESSION_COPY + ".tmp", SESSION_COPY)
-        seq, text = run_bash(args)
+        seq, text = run_bash(args, request.get("id"), called)
         text += "\n" + footer(seq, len(text))
         images = take_images()
+        if request.get("id") in dropped:
+            # Nobody gets this result: its pictures would come with another one's, its restart in the middle of other work.
+            images = []
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(ctx.RESTART)
         if CTX and os.path.exists(ctx.RESTART):
             # The model gets this result as the end of the next session's first message, never from here.
             json.dump({"seq": seq or 0, "command": str(args.get("command")),
@@ -154,7 +166,7 @@ def handle(request):
             os.rename(ctx.PAUSED + ".tmp", ctx.PAUSED)
             return HOLD
         if images and hasattr(vendor, "hand_over"):
-            text, images = text + vendor.hand_over(images), []
+            text, images = text + vendor.hand_over(images, called or time.time(), lambda: request.get("id") in dropped), []
         return {"content": [{"type": "text", "text": text}] + images}
     if method == "ping":
         return {}
@@ -162,17 +174,26 @@ def handle(request):
 
 
 def main():
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
+    # Read at once, so that a call made beside another counts its time from here, and one that is dropped is known.
+    came = queue.Queue()
+
+    def listen():
+        for line in sys.stdin:
+            try:
+                request = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(request, dict):
+                continue
+            if request.get("method") == "notifications/cancelled":
+                dropped.add((request.get("params") or {}).get("requestId"))
+            came.put((request, time.time()))
+        came.put((None, 0))
+    threading.Thread(target=listen, daemon=True).start()
+    for request, called in iter(came.get, (None, 0)):
+        if "id" not in request or request["id"] in dropped:
             continue
-        try:
-            request = json.loads(line)
-        except ValueError:
-            continue
-        if "id" not in request:
-            continue
-        result = handle(request)
+        result = handle(request, called)
         if result is HOLD:
             continue
         if result is None:

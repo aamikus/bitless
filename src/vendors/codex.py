@@ -192,7 +192,7 @@ def image_result(out):
     return max(made, key=os.path.getmtime, default=None), said
 
 
-def command(run, message, resume):
+def command(run, resume):
     """argv and env of `codex app-server`; the session and the messages go through Live."""
     server = {"command": PYTHON, "args": ["-I", os.path.join(HERE, "bash_server.py")],
               "default_tools_approval_mode": "approve", "tool_timeout_sec": 86400, "env": run.server_env}

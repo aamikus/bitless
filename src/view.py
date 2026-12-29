@@ -109,7 +109,7 @@ def main(paths):
         sys.exit("view: not inside a run (FH_VIEW_QUEUE is not set)")
     if not paths:
         sys.exit("usage: view FILE...")
-    out = []
+    out, notes = [], []
     for i, path in enumerate(paths):
         path = os.path.abspath(path)
         try:
@@ -132,17 +132,23 @@ def main(paths):
                 small2 = os.path.splitext(small)[0] + ".jpg"
                 change(small, small2, "jpeg")
                 small, mime = small2, "image/jpeg"
-            note = "%s (%dx%d, scaled to fit %d px)" % (path, wh[0], wh[1], MAX_EDGE)
+            told = "%s (%dx%d, scaled to fit %d px)" % (path, wh[0], wh[1], MAX_EDGE)
             path = small
         else:
-            note = "%s (%dx%d)" % (path, wh[0], wh[1])
+            told = "%s (%dx%d)" % (path, wh[0], wh[1])
         out.append((path, mime))
-        print("attached " + note)
-    with open(q, "a") as f:
-        for path, mime in out:
-            f.write("%s\t%s\n" % (mime, base64.b64encode(open(path, "rb").read()).decode("ascii")))
+        notes.append("attached " + told)
+    lines = ["%s\t%s\n" % (mime, base64.b64encode(open(path, "rb").read()).decode("ascii")) for path, mime in out]
+    # Looked up only now, as all this takes a moment.
+    late = os.path.exists(os.environ.get("FH_LEFT", ""))
+    if not late:
+        with open(q, "a") as f:
+            f.write("".join(lines))
     for made in glob.glob(os.path.join(glob.escape(os.path.dirname(q)), "view-%d-*" % os.getpid())):
         os.remove(made)
+    if late:
+        sys.exit("view: nothing was attached: the call of this command has returned already. Run view in a call of its own")
+    print("\n".join(notes))
 
 
 if __name__ == "__main__":

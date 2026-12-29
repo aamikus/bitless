@@ -265,6 +265,9 @@ def restart():
         if most and size > most:
             raise CtxError(["the edited context is %dK bytes as text and one message holds %dK at most; remove or "
                             "shorten more" % (size // 1000, most // 1000)])
+        # Looked up only now, as all this takes a moment.
+        if os.path.exists(os.environ.get("FH_LEFT", "")):
+            raise CtxError(["the call of this command has returned already; run ctx restart in a call of its own"])
     except CtxError as err:
         sys.exit("ctx: not restarting:\n" + "\n".join(err.args[0]))
     open(RESTART, "w").close()

@@ -71,7 +71,7 @@ default the current one. The command prints the model's reply when the work is d
 | Plan usage in the status line | no | yes, beside the cost | no |
 | Left in, cannot be switched off | the environment details Claude Code adds | three MCP resource tools; a `Wall time` line on each result | `manage_task` and two MCP resource tools; a time block in the first message; timestamps on each result |
 | Longest result the model sees | 40,000 characters | 40,000 characters | about 9,400 bytes: agy cuts results itself |
-| Longest wait for a command | its `timeout_s` | its `timeout_s` | 170 seconds: then it goes on in its own shell, and the model is told when it ends |
+| Longest wait for a command | its `timeout_s` | its `timeout_s` | 150 seconds: then it goes on in its own shell, and the model is told when it ends |
 | Longest message to the model | no limit | no limit | 190,000 bytes: agy cuts messages itself |
 
 ## Instructions, skills and MCP servers
